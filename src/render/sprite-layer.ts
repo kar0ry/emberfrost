@@ -151,13 +151,12 @@ export class SpriteLayer {
     sim.level.doors.forEach((door, index) => {
       const rect = doorRect(door);
       const element = door.element === 'fire' ? 'fire' : 'water';
-      const player = sim.players[index];
-      const open = player.alive && player.atDoor;
+      const open = sim.doorOpen[index] ?? 0;
       const x = rect.x + (rect.w - 48) / 2;
       const y = rect.y + rect.h - 64;
-      if (open) {
+      if (open >= 0.02) {
         const key = `door.${element}`;
-        const frame = this.atlas.frameAt(key, this.clock, false);
+        const frame = Math.min(5, Math.round(open * 5));
         this.atlas.draw(this.ctx, key, x, y, { frame, w: 48, h: 64 });
       } else {
         this.atlas.draw(this.ctx, `door.${element}.closed`, x, y, { w: 48, h: 64 });

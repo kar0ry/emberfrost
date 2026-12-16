@@ -1,4 +1,4 @@
-import { INPUT_JUMP, INPUT_LEFT, INPUT_RIGHT } from '../sim/constants';
+import { INPUT_DOWN, INPUT_JUMP, INPUT_LEFT, INPUT_RIGHT } from '../sim/constants';
 
 export type PadId = 'fire' | 'water';
 
@@ -7,6 +7,7 @@ export function stickToBits(dx: number, dy: number): number {
   if (dx <= -0.28) bits |= INPUT_LEFT;
   if (dx >= 0.28) bits |= INPUT_RIGHT;
   if (dy <= -0.42) bits |= INPUT_JUMP;
+  if (dy >= 0.42) bits |= INPUT_DOWN;
   return bits;
 }
 

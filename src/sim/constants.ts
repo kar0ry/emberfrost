@@ -38,6 +38,11 @@ export const PORTAL_COOLDOWN = 0.55;
 export const INPUT_LEFT = 1;
 export const INPUT_RIGHT = 2;
 export const INPUT_JUMP = 4;
+export const INPUT_DOWN = 8;
+
+export const DOOR_REACH = 26;
+export const DOOR_INNER = 12;
+export const DOOR_OPEN_TIME = 0.45;
 
 export const TILE_EMPTY = 0;
 export const TILE_SOLID = 1;

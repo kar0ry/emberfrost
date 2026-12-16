@@ -1,5 +1,5 @@
 import { installDom, domApi, stepFrames, findButtonByText, findByClass, CanvasStub } from './domstub';
-import { INPUT_JUMP, INPUT_LEFT, INPUT_RIGHT } from '../src/sim/constants';
+import { INPUT_DOWN, INPUT_JUMP, INPUT_LEFT, INPUT_RIGHT } from '../src/sim/constants';
 import { stickToBits } from '../src/ui/touch';
 
 installDom();
@@ -11,7 +11,8 @@ interface AppLike {
   mode: string;
   levelIndex: number;
   sim: {
-    players: Array<{ x: number; y: number; alive: boolean; atDoor: boolean }>;
+    players: Array<{ x: number; y: number; alive: boolean; atDoor: boolean; entered: boolean }>;
+    doorOpen: number[];
     status: string;
     time: number;
     gemsCollected: () => number;
@@ -94,6 +95,7 @@ export function runClientTests(): void {
     String(stickToBits(-0.9, -0.9)),
   );
   check('stick dead zone ignores wobble', stickToBits(0.15, 0.2) === 0, String(stickToBits(0.15, 0.2)));
+  check('stick down maps to entering a door', stickToBits(0, 0.75) === INPUT_DOWN, String(stickToBits(0, 0.75)));
 
   a.touchEnabled = true;
   stepFrames(2);
@@ -154,13 +156,21 @@ export function runClientTests(): void {
 
   const sim = a.sim;
   if (sim) {
-    sim.players[0].x = 28 * 40 + 8;
+    sim.players[0].x = 28 * 40 + 28;
     sim.players[0].y = 16 * 40;
-    sim.players[1].x = 2 * 40 + 8;
+    sim.players[1].x = 2 * 40 + 28;
     sim.players[1].y = 16 * 40;
   }
-  stepFrames(24);
-  check('both players in their doors completes the level', sim?.status === 'complete', sim?.status);
+  stepFrames(40);
+  check('standing in the doorway opens the door', (sim?.doorOpen[0] ?? 0) >= 1, String(sim?.doorOpen[0]));
+  check('standing in a door is not the same as finishing', sim?.status === 'playing', sim?.status);
+  domApi.fireWindow('keydown', { type: 'keydown', code: 'KeyS' });
+  stepFrames(4);
+  check('the fire player enters on a down press', sim?.players[0].entered === true, String(sim?.players[0].entered));
+  check('one player inside is not enough', sim?.status === 'playing', sim?.status);
+  domApi.fireWindow('keydown', { type: 'keydown', code: 'ArrowDown' });
+  stepFrames(4);
+  check('both players inside completes the level', sim?.status === 'complete', sim?.status);
   stepFrames(60);
   check('result screen appears', a.scene === 'result', a.scene);
   check('result screen offers a retry', findButtonByText(overlay, '再来一次') !== null);

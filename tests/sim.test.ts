@@ -1,5 +1,5 @@
-import { INPUT_JUMP, INPUT_LEFT, INPUT_RIGHT, MAX_FALL, PLAYER_H, PLAYER_W, TILE } from '../src/sim/constants';
-import { gemRect } from '../src/sim/geometry';
+import { INPUT_DOWN, INPUT_JUMP, INPUT_LEFT, INPUT_RIGHT, MAX_FALL, PLAYER_H, PLAYER_W, TILE } from '../src/sim/constants';
+import { doorRect, gemRect } from '../src/sim/geometry';
 import { parseLevel } from '../src/sim/level';
 import { LEVELS } from '../src/sim/levels';
 import { Sim, type SimState } from '../src/sim/sim';
@@ -94,15 +94,15 @@ export function runSimTests(): void {
     assert(sim.deaths >= 1, 'death counter kept');
   });
 
-  test('both players standing in their doors completes the level', () => {
+  test('both players inside their doors completes the level', () => {
     const sim = makeSim(0);
     run(sim, 20, () => [0, 0]);
-    sim.players[0].x = 28 * TILE + 8;
+    sim.players[0].x = 28 * TILE + 28;
     sim.players[0].y = 16 * TILE;
-    sim.players[1].x = 2 * TILE + 8;
+    sim.players[1].x = 2 * TILE + 28;
     sim.players[1].y = 16 * TILE;
-    run(sim, 10, () => [0, 0]);
-    assertEqual(sim.status, 'complete', 'standing in both doors completes the level');
+    run(sim, 40, () => [INPUT_DOWN, INPUT_DOWN]);
+    assertEqual(sim.status, 'complete', 'pressing down in both doors completes the level');
   });
 
   test('levers latch and drive their mover', () => {
@@ -232,6 +232,52 @@ export function runSimTests(): void {
         sim.events.length = 0;
       }
     }
+  });
+
+  test('a door opens on approach and needs a down press to swallow you', () => {
+    const sim = makeSim(0);
+    run(sim, 30, () => [0, 0]);
+    const door = sim.level.doors[0];
+    const rect = doorRect(door);
+    const p = sim.players[0];
+    p.x = rect.x - PLAYER_W + 4;
+    p.y = rect.y + rect.h - PLAYER_H;
+    p.vy = 0;
+    run(sim, 40, () => [0, 0]);
+    assert(sim.doorOpen[0] >= 1, `the door opens while you stand at its edge (${sim.doorOpen[0].toFixed(2)})`);
+    assert(!p.entered, 'standing at the door edge does not enter');
+    run(sim, 10, () => [INPUT_DOWN, 0]);
+    assert(!p.entered, 'pressing down outside the doorway does nothing');
+    p.x = rect.x + (rect.w - PLAYER_W) / 2;
+    run(sim, 4, () => [INPUT_DOWN, 0]);
+    assert(p.entered, 'down inside a fully open door enters');
+    assertEqual(sim.status, 'playing', 'one player inside does not finish the level');
+
+    const far = doorRect(sim.level.doors[1]);
+    const q = sim.players[1];
+    q.x = far.x + (far.w - PLAYER_W) / 2;
+    q.y = far.y + far.h - PLAYER_H;
+    q.vy = 0;
+    run(sim, 40, () => [0, 0]);
+    assertEqual(sim.status, 'playing', 'both players standing inside their doors is still not a finish');
+    run(sim, 4, () => [0, INPUT_DOWN]);
+    assert(q.entered, 'the second player enters on its own down press');
+    assertEqual(sim.status, 'complete', 'both players inside the doors completes the level');
+  });
+
+  test('a door closes again when you walk away', () => {
+    const sim = makeSim(0);
+    run(sim, 30, () => [0, 0]);
+    const rect = doorRect(sim.level.doors[0]);
+    const p = sim.players[0];
+    p.x = rect.x + (rect.w - PLAYER_W) / 2;
+    p.y = rect.y + rect.h - PLAYER_H;
+    run(sim, 40, () => [0, 0]);
+    assert(sim.doorOpen[0] >= 1, 'the door opened');
+    p.x = rect.x - 200;
+    run(sim, 60, () => [0, 0]);
+    assertClose(sim.doorOpen[0], 0, 0.01, 'the door shuts after you leave');
+    assert(!p.entered, 'walking away without pressing down never enters');
   });
 
   test('each gem can only be taken by its own element', () => {

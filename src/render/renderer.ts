@@ -386,23 +386,24 @@ export class Renderer {
       const rect = doorRect(door);
       const color = door.element === 'fire' ? FIRE : WATER;
       const light = door.element === 'fire' ? FIRE_LIGHT : WATER_LIGHT;
+      const open = sim.doorOpen[index] ?? 0;
       const player = sim.players[index];
-      const ready = player.alive && player.atDoor;
+      const ready = open >= 1;
       ctx.save();
       const grad = ctx.createLinearGradient(rect.x, rect.y, rect.x, rect.y + rect.h);
-      grad.addColorStop(0, rgba(color, ready ? 0.95 : 0.55));
-      grad.addColorStop(1, rgba(color, ready ? 0.45 : 0.18));
+      grad.addColorStop(0, rgba(color, 0.42 + open * 0.53));
+      grad.addColorStop(1, rgba(color, 0.14 + open * 0.31));
       ctx.fillStyle = 'rgba(8,10,20,0.85)';
       roundRect(ctx, rect.x - 4, rect.y - 4, rect.w + 8, rect.h + 8, 12);
       ctx.fill();
       ctx.fillStyle = grad;
       roundRect(ctx, rect.x, rect.y, rect.w, rect.h, 10);
       ctx.fill();
-      ctx.strokeStyle = rgba(light, ready ? 1 : 0.55);
+      ctx.strokeStyle = rgba(light, 0.5 + open * 0.5);
       ctx.lineWidth = 2.5;
       roundRect(ctx, rect.x, rect.y, rect.w, rect.h, 10);
       ctx.stroke();
-      const glow = 8 + Math.sin(this.clock * 3 + index) * 4 + (ready ? 10 : 0);
+      const glow = 8 + Math.sin(this.clock * 3 + index) * 4 + open * 12;
       ctx.shadowColor = rgba(color, 0.9);
       ctx.shadowBlur = glow;
       ctx.fillStyle = rgba(light, 0.75);
@@ -411,12 +412,12 @@ export class Renderer {
       ctx.arc(rect.x + rect.w / 2, iconY, 9, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
-      if (ready) {
+      if (ready && player.alive) {
         ctx.save();
-        ctx.fillStyle = rgba('#ffffff', 0.9);
+        ctx.fillStyle = rgba('#ffffff', player.entered ? 0.45 : 0.9);
         ctx.font = 'bold 13px system-ui, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('\u2713', rect.x + rect.w / 2, rect.y + rect.h - 12);
+        ctx.fillText(player.entered ? '\u2713' : '\u2193', rect.x + rect.w / 2, rect.y + rect.h - 12);
         ctx.restore();
       }
     });

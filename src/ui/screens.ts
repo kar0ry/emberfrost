@@ -66,7 +66,7 @@ export function renderMenu(root: HTMLElement, progress: Progress, h: Handlers): 
     node(
       'p',
       'lead',
-      '两个角色、一堵墙、一堆机关。火人怕水、水人怕火，绿酸液谁碰都会死。八个关卡，必须两个人一起才能走到底。',
+      '两个角色、一堵墙、一堆机关。火人怕水、水人怕火，绿酸液谁碰都会死。二十个关卡，必须两个人一起才能走到底。',
     ),
   );
 
@@ -250,7 +250,7 @@ export function renderHelp(root: HTMLElement, h: Handlers): void {
   const water = node('div');
   water.appendChild(node('div', 'who water', '水人 Frost'));
   water.innerHTML +=
-    '<div><kbd>\u2190</kbd><kbd>\u2192</kbd> 左右移动</div><div><kbd>\u2191</kbd> 跳跃</div>';
+    '<div><kbd>\u2190</kbd><kbd>\u2192</kbd> 左右移动</div><div><kbd>\u2191</kbd> 跳跃</div><div><kbd>\u2193</kbd> 进门</div>';
   keys.appendChild(fire);
   keys.appendChild(water);
   box.appendChild(keys);
@@ -258,7 +258,7 @@ export function renderHelp(root: HTMLElement, h: Handlers): void {
     node(
       'div',
       'hint',
-      '火人可以走进岩浆，水人可以走进水池，反过来会死；绿色酸液两个人都会死。宝石是分色的：橙红只有火人能捡，淡蓝只有水人能捡。方形拉杆，踩一下切换开关；圆形是按钮，必须持续压住。两人都站进自己颜色的门里才算过关。',
+      '火人可以走进岩浆，水人可以走进水池，反过来会死；绿色酸液两个人都会死。宝石是分色的：橙红只有火人能捡，淡蓝只有水人能捡。方形拉杆，踩一下切换开关；圆形是按钮，必须持续压住。走近自己颜色的门，门会自动打开；等门完全打开后站在门里按 S / ↓ 才算进门，两个人都进门才通关。',
     ),
   );
   const extra = node('div', 'hint');

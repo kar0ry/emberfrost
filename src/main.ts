@@ -3,7 +3,7 @@ import { Sfx } from './audio';
 import { NetClient } from './net/client';
 import { ERROR_TEXT, type Element } from './net/protocol';
 import { Renderer, type HudInfo } from './render/renderer';
-import { INPUT_JUMP, INPUT_LEFT, INPUT_RIGHT, MAX_STEPS_PER_FRAME, SUBSTEP } from './sim/constants';
+import { INPUT_DOWN, INPUT_JUMP, INPUT_LEFT, INPUT_RIGHT, MAX_STEPS_PER_FRAME, SUBSTEP } from './sim/constants';
 import { parseLevel } from './sim/level';
 import { LEVELS } from './sim/levels';
 import { Sim, type SimEvent } from './sim/sim';
@@ -27,8 +27,8 @@ import {
 } from './ui/screens';
 
 const PROGRESS_KEY = 'emberfrost.progress.v2';
-const FIRE_KEYS = { left: 'KeyA', right: 'KeyD', jump: 'KeyW' } as const;
-const WATER_KEYS = { left: 'ArrowLeft', right: 'ArrowRight', jump: 'ArrowUp' } as const;
+const FIRE_KEYS = { left: 'KeyA', right: 'KeyD', jump: 'KeyW', down: 'KeyS' } as const;
+const WATER_KEYS = { left: 'ArrowLeft', right: 'ArrowRight', jump: 'ArrowUp', down: 'ArrowDown' } as const;
 
 type Scene = 'menu' | 'levels' | 'online' | 'help' | 'game' | 'paused' | 'result';
 type Mode = 'local' | 'host' | 'guest' | 'spectate';
@@ -244,11 +244,12 @@ class App {
     if (event.code === 'KeyR' && (this.scene === 'game' || this.scene === 'paused')) this.restartLevel();
   }
 
-  private readInput(keys: { left: string; right: string; jump: string }): number {
+  private readInput(keys: { left: string; right: string; jump: string; down: string }): number {
     let input = 0;
     if (this.keys.has(keys.left)) input |= INPUT_LEFT;
     if (this.keys.has(keys.right)) input |= INPUT_RIGHT;
     if (this.keys.has(keys.jump)) input |= INPUT_JUMP;
+    if (this.keys.has(keys.down)) input |= INPUT_DOWN;
     return input;
   }
 
@@ -405,6 +406,9 @@ class App {
           break;
         case 'portal':
           sfx.portal();
+          break;
+        case 'enter':
+          sfx.complete();
           break;
         case 'death':
           sfx.death();

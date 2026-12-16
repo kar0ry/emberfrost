@@ -6,10 +6,14 @@ import {
   BOX_PUSH_SPEED,
   COYOTE_TIME,
   DEATH_DELAY,
+  DOOR_INNER,
+  DOOR_OPEN_TIME,
+  DOOR_REACH,
   ELEMENT_GRAVITY,
   ELEMENT_MAX_FALL,
   ELEMENT_WALK,
   GRAVITY,
+  INPUT_DOWN,
   INPUT_JUMP,
   INPUT_LEFT,
   INPUT_RIGHT,
@@ -51,6 +55,7 @@ export interface PlayerState {
   alive: boolean;
   swimming: boolean;
   atDoor: boolean;
+  entered: boolean;
   jumping: boolean;
   coyote: number;
   anim: number;
@@ -82,6 +87,7 @@ export interface LaserBeam {
 
 export type SimEvent =
   | { type: 'gem'; index: number; element: 'fire' | 'water' }
+  | { type: 'enter'; index: number }
   | { type: 'death'; index: number; element: 'fire' | 'water' }
   | { type: 'lever'; signal: number; on: boolean }
   | { type: 'jump'; index: number }
@@ -119,6 +125,7 @@ const FLAG_SWIM = 4;
 const FLAG_FACE = 8;
 const FLAG_DOOR = 16;
 const FLAG_JUMP = 32;
+const FLAG_ENTERED = 64;
 
 function boxCenterRect(box: { x: number; y: number }): Rect {
   return boxRect({ x: box.x / TILE - 0.5, y: box.y / TILE - 0.5 });
@@ -141,6 +148,7 @@ export class Sim {
   players: [PlayerState, PlayerState];
   boxes: BoxState[];
   gems: boolean[];
+  doorOpen: number[];
   movers: MoverState[];
   latched: boolean[];
   beams: LaserBeam[];
@@ -157,6 +165,7 @@ export class Sim {
     this.players = [this.makePlayer(0), this.makePlayer(1)];
     this.boxes = level.boxes.map((b) => ({ x: b.x * TILE + TILE / 2, y: b.y * TILE + TILE / 2, vy: 0 }));
     this.gems = level.gems.map(() => false);
+    this.doorOpen = level.doors.map(() => 0);
     this.movers = level.movers.map((m) => ({ t: 0, dir: 1, x: m.x, y: m.y }));
     this.latched = level.signals.map(() => false);
     this.momentary = level.signals.map(() => false);
@@ -177,6 +186,7 @@ export class Sim {
       alive: true,
       swimming: false,
       atDoor: false,
+      entered: false,
       jumping: false,
       coyote: 0,
       anim: 0,
@@ -191,6 +201,7 @@ export class Sim {
     this.players = [this.makePlayer(0), this.makePlayer(1)];
     this.boxes = this.level.boxes.map((b) => ({ x: b.x * TILE + TILE / 2, y: b.y * TILE + TILE / 2, vy: 0 }));
     this.gems = this.level.gems.map(() => false);
+    this.doorOpen = this.level.doors.map(() => 0);
     this.movers = this.level.movers.map((m) => ({ t: 0, dir: 1, x: m.x, y: m.y }));
     this.latched = this.level.signals.map(() => false);
     this.momentary = this.level.signals.map(() => false);
@@ -487,22 +498,55 @@ export class Sim {
       this.updateLasers();
       this.collectGems();
       this.checkHazards();
+      this.updateDoors(inputs);
     }
 
     this.prevInput = [inputs[0], inputs[1]];
 
     if (this.status === 'playing') {
       if (this.players.some((p) => !p.alive)) this.status = 'failed';
-      else if (this.players.every((p) => p.atDoor)) {
+      else if (this.players.every((p) => p.entered)) {
         this.status = 'complete';
         this.events.push({ type: 'complete' });
       }
     }
   }
 
+  private updateDoors(inputs: [number, number]): void {
+    for (let i = 0; i < this.level.doors.length; i++) {
+      const door = this.level.doors[i];
+      const p = this.players[door.element === 'water' ? 1 : 0];
+      const rect = doorRect(door);
+      const near =
+        p.alive &&
+        !p.entered &&
+        rectsOverlap(
+          { x: playerRect(p).x - DOOR_REACH, y: playerRect(p).y - DOOR_REACH, w: PLAYER_W + DOOR_REACH * 2, h: PLAYER_H + DOOR_REACH * 2 },
+          rect,
+        );
+      const current = this.doorOpen[i];
+      const next = near
+        ? Math.min(1, current + 1 / 60 / DOOR_OPEN_TIME)
+        : Math.max(0, current - 1 / 60 / (DOOR_OPEN_TIME * 1.6));
+      this.doorOpen[i] = next;
+      if (p.entered || !p.alive) continue;
+      const inside = rectsOverlap(inset(playerRect(p), 2), inset(rect, DOOR_INNER));
+      if (inside && next >= 1 && (inputs[door.element === 'water' ? 1 : 0] & INPUT_DOWN) !== 0) {
+        p.entered = true;
+        p.atDoor = true;
+        p.vx = 0;
+        p.vy = 0;
+        p.jumping = false;
+        p.x = rect.x + (rect.w - PLAYER_W) / 2;
+        p.y = rect.y + rect.h - PLAYER_H;
+        this.events.push({ type: 'enter', index: door.element === 'water' ? 1 : 0 });
+      }
+    }
+  }
+
   private updatePlayer(index: PlayerIndex, input: number, rects: Rect[]): void {
     const p = this.players[index];
-    if (!p.alive) return;
+    if (!p.alive || p.entered) return;
 
     const left = (input & INPUT_LEFT) !== 0;
     const right = (input & INPUT_RIGHT) !== 0;
@@ -677,7 +721,7 @@ export class Sim {
   private checkHazards(): void {
     for (let pi = 0; pi < 2; pi++) {
       const p = this.players[pi];
-      if (!p.alive) continue;
+      if (!p.alive || p.entered) continue;
       const r = inset(playerRect(p), 3);
       const ty0 = Math.floor(r.y / TILE);
       const ty1 = Math.floor((r.y + r.h - 0.001) / TILE);
@@ -737,6 +781,7 @@ export class Sim {
           (p.swimming ? FLAG_SWIM : 0) |
           (p.facing > 0 ? FLAG_FACE : 0) |
           (p.atDoor ? FLAG_DOOR : 0) |
+          (p.entered ? FLAG_ENTERED : 0) |
           (p.jumping ? FLAG_JUMP : 0),
         anim: r1(p.anim),
       })) as SimState['players'],
@@ -764,6 +809,7 @@ export class Sim {
       p.swimming = (s.flags & FLAG_SWIM) !== 0;
       p.facing = (s.flags & FLAG_FACE) !== 0 ? 1 : -1;
       p.atDoor = (s.flags & FLAG_DOOR) !== 0;
+      p.entered = (s.flags & FLAG_ENTERED) !== 0;
       p.jumping = (s.flags & FLAG_JUMP) !== 0;
       p.anim = s.anim;
     }
