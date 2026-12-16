@@ -1,4 +1,5 @@
-import { INPUT_JUMP, INPUT_LEFT, INPUT_RIGHT, PLAYER_H, TILE } from '../src/sim/constants';
+import { INPUT_JUMP, INPUT_LEFT, INPUT_RIGHT, MAX_FALL, PLAYER_H, PLAYER_W, TILE } from '../src/sim/constants';
+import { gemRect } from '../src/sim/geometry';
 import { parseLevel } from '../src/sim/level';
 import { LEVELS } from '../src/sim/levels';
 import { Sim, type SimState } from '../src/sim/sim';
@@ -231,6 +232,51 @@ export function runSimTests(): void {
         sim.events.length = 0;
       }
     }
+  });
+
+  test('each gem can only be taken by its own element', () => {
+    const sim = makeSim(0);
+    const index = sim.level.gems.findIndex((gem) => gem.element === 'water');
+    assert(index >= 0, 'level 1 places a frost gem');
+    const gem = sim.level.gems[index];
+    const rect = gemRect(gem);
+    const standX = rect.x + rect.w / 2 - PLAYER_W / 2;
+    const standY = (gem.y + 1) * TILE - PLAYER_H;
+
+    sim.players[0].x = standX;
+    sim.players[0].y = standY;
+    sim.players[0].vy = 0;
+    run(sim, 6, () => [0, 0]);
+    assert(!sim.gems[index], 'ember cannot swallow a frost gem');
+    assertEqual(sim.gemsCollected(), 0, 'nothing was collected through the wrong element');
+
+    sim.players[1].x = standX;
+    sim.players[1].y = standY;
+    sim.players[1].vy = 0;
+    run(sim, 6, () => [0, 0]);
+    assert(sim.gems[index], 'frost takes its own gem');
+    assertEqual(sim.gemsCollected(), 1, 'the frost gem counts once');
+  });
+
+  test('a long fall stays under the speed cap and takes its time', () => {
+    const sim = makeSim(0);
+    const p = sim.players[0];
+    p.x = 5 * TILE + 8;
+    p.y = 60;
+    p.vy = 0;
+    p.onGround = false;
+    let steps = 0;
+    let peak = 0;
+    while (!p.onGround && steps < 240) {
+      sim.step([0, 0]);
+      peak = Math.max(peak, p.vy);
+      steps++;
+    }
+    assert(p.onGround, 'the player lands');
+    assert(peak <= MAX_FALL + 1, `fall speed is capped (peaked at ${peak.toFixed(1)})`);
+    const seconds = steps / 60;
+    assert(seconds > 0.9, `a 13 tile drop takes more than 0.9s (took ${seconds.toFixed(2)}s)`);
+    assert(seconds < 1.4, `a 13 tile drop takes less than 1.4s (took ${seconds.toFixed(2)}s)`);
   });
 
   test('every level keeps its players standing on the ground at spawn', () => {

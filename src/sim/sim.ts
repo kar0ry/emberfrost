@@ -664,15 +664,12 @@ export class Sim {
   private collectGems(): void {
     for (let i = 0; i < this.level.gems.length; i++) {
       if (this.gems[i]) continue;
-      const rect = gemRect(this.level.gems[i]);
-      for (let pi = 0; pi < 2; pi++) {
-        const p = this.players[pi];
-        if (!p.alive) continue;
-        if (rectsOverlap(inset(playerRect(p), 4), rect)) {
-          this.gems[i] = true;
-          this.events.push({ type: 'gem', index: i, element: this.level.gems[i].element });
-          break;
-        }
+      const gem = this.level.gems[i];
+      const p = this.players[gem.element === 'water' ? 1 : 0];
+      if (!p.alive) continue;
+      if (rectsOverlap(inset(playerRect(p), 4), gemRect(gem))) {
+        this.gems[i] = true;
+        this.events.push({ type: 'gem', index: i, element: gem.element });
       }
     }
   }

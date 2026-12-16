@@ -5,10 +5,10 @@ export const VIEW_H = 18 * TILE;
 export const SUBSTEP = 1 / 60;
 export const MAX_STEPS_PER_FRAME = 5;
 
-export const GRAVITY = 2200;
-export const MAX_FALL = 940;
+export const GRAVITY = 1500;
+export const MAX_FALL = 700;
 export const RUN_SPEED = 195;
-export const JUMP_SPEED = 668;
+export const JUMP_SPEED = 551;
 export const JUMP_CUT = 0.45;
 export const COYOTE_TIME = 0.09;
 export const JUMP_BUFFER = 0.1;

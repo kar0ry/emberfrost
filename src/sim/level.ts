@@ -20,6 +20,9 @@ export function parseLevel(def: LevelDef): ParsedLevel {
   if (def.rows.length > INTERIOR_H) {
     throw new Error(`level ${def.id}: ${def.rows.length} interior rows exceeds ${INTERIOR_H}`);
   }
+  if (def.spawns[0]?.element !== 'fire' || def.spawns[1]?.element !== 'water') {
+    throw new Error(`level ${def.id}: spawns must list fire first and water second`);
+  }
   const tiles = new Uint8Array(GRID_W * GRID_H);
   for (let y = 0; y < GRID_H; y++) {
     for (let x = 0; x < GRID_W; x++) {
