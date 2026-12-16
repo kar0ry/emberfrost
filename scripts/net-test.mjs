@@ -78,7 +78,15 @@ if (!existsSync(script)) {
 }
 
 const server = spawn(process.execPath, [script], {
-  env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', STATIC_DIR: resolve(root, 'dist') },
+  env: {
+    ...process.env,
+    PORT: String(port),
+    HOST: '127.0.0.1',
+    STATIC_DIR: resolve(root, 'dist'),
+    HOST_GRACE_MS: '900',
+    SWEEP_MS: '200',
+    MAX_WATCHERS: '2',
+  },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 const serverLog = [];
@@ -108,10 +116,12 @@ try {
   const welcome = await host.next();
   check('host gets a welcome frame', welcome.t === 'welcome', JSON.stringify(welcome));
 
-  host.send({ t: 'host', level: 3 });
+  host.send({ t: 'host', level: 3, element: 'water' });
   const room = await host.next();
   check('host creates a room', room.t === 'room' && /^[A-Z0-9]{4}$/.test(room.code), JSON.stringify(room));
   check('room remembers the chosen level', room.level === 3, JSON.stringify(room));
+  check('host gets a resume token', typeof room.token === 'string' && room.token.length > 6, JSON.stringify(room.token));
+  check('host picks its character', room.hostElement === 'water', JSON.stringify(room.hostElement));
 
   const guest = await open(wsBase);
   await guest.next();
@@ -119,6 +129,8 @@ try {
   const joined = await guest.next();
   check('guest joins with a lowercase code', joined.t === 'joined', JSON.stringify(joined));
   check('guest receives the host level, not its own', joined.level === 3, JSON.stringify(joined));
+  check('guest gets the other character', joined.element === 'fire', JSON.stringify(joined.element));
+  check('guest gets its own resume token', typeof joined.token === 'string' && joined.token.length > 6, JSON.stringify(joined.token));
 
   const peerNotice = await host.next();
   check('host is notified about the new peer', peerNotice.t === 'peer' && peerNotice.joined === true, JSON.stringify(peerNotice));
@@ -162,16 +174,112 @@ try {
 
   guest.close();
   const left = await host.next(4000);
-  check('host learns that the guest left', left.t === 'peerLeft', JSON.stringify(left));
+  check('host learns that the guest left', left.t === 'peer' && left.joined === false, JSON.stringify(left));
 
-  const reroom = await open(wsBase);
-  await reroom.next();
-  reroom.send({ t: 'join', code: room.code, level: 1 });
-  const rejoin = await reroom.next();
-  check('another guest can take the freed slot', rejoin.t === 'joined', JSON.stringify(rejoin));
-  reroom.close();
+  const watcher = await open(wsBase);
+  await watcher.next();
+  watcher.send({ t: 'watch', code: room.code });
+  const watching = await watcher.next();
+  check('a spectator can attach to a live room', watching.t === 'watching', JSON.stringify(watching));
+  host.send({ t: 'state', s: snapshot, i: 1, e: [] });
+  const mirrored = await watcher.next();
+  check('spectators receive the same snapshots', mirrored.t === 'state' && mirrored.s.time === 42, JSON.stringify(mirrored).slice(0, 80));
+
+  watcher.send({ t: 'chat', m: '  这波稳了  ' });
+  const watcherEcho = await watcher.next();
+  check(
+    'spectator danmaku comes back to the sender',
+    watcherEcho.t === 'chat' && watcherEcho.m === '这波稳了',
+    JSON.stringify(watcherEcho),
+  );
+  check(
+    'danmaku carries a colour index',
+    typeof watcherEcho.c === 'number' && watcherEcho.c >= 0 && watcherEcho.c < 5,
+    JSON.stringify(watcherEcho),
+  );
+  const hostChat = await host.next();
+  check('players see the spectator danmaku', hostChat.t === 'chat' && hostChat.m === '这波稳了', JSON.stringify(hostChat));
+
+  watcher.send({ t: 'chat', m: 'x'.repeat(200) });
+  const longChat = await watcher.next();
+  check('long danmaku is clamped', longChat.t === 'chat' && longChat.m.length === 60, String(longChat.m?.length));
+  await host.next();
+
+  watcher.send({ t: 'chat', m: '   \n  ' });
+  await wait(150);
+  check('blank danmaku is dropped', watcher.drain().every((msg) => msg.t !== 'chat'));
+
+  await wait(1100);
+  watcher.drain();
+  host.drain();
+  for (let i = 0; i < 8; i++) watcher.send({ t: 'chat', m: `刷屏${i}` });
+  await wait(250);
+  const flood = watcher.drain().filter((msg) => msg.t === 'chat');
+  check('chat is rate limited', flood.length > 0 && flood.length < 8, String(flood.length));
+  host.drain();
+
+  host.send({ t: 'ping', ts: 123456 });
+  const pong = await host.next();
+  check('ping is echoed so the client can measure rtt', pong.t === 'pong' && pong.ts === 123456, JSON.stringify(pong));
+
+  const guest2 = await open(wsBase);
+  await guest2.next();
+  guest2.send({ t: 'join', code: room.code, level: 3 });
+  const joined2 = await guest2.next();
+  check('a fresh guest fills the freed slot', joined2.t === 'joined', JSON.stringify(joined2));
+  host.send({ t: 'state', s: snapshot, i: 1, e: [] });
+  const mirrored2 = await guest2.next();
+  check('the fresh guest receives snapshots', mirrored2.t === 'state', JSON.stringify(mirrored2).slice(0, 80));
+
   host.close();
-  await wait(400);
+  const paused = await guest2.next(4000).catch(() => null);
+  check('the guest is told the host paused instead of being kicked', paused?.t === 'peerPaused', JSON.stringify(paused));
+
+  const probe = await open(wsBase);
+  await probe.next();
+  probe.send({ t: 'watch', code: room.code });
+  const probeRes = await probe.next(2000).catch(() => null);
+  check(
+    'the room stays alive during the host grace window',
+    probeRes !== null && probeRes.t === 'watching',
+    JSON.stringify(probeRes),
+  );
+
+  const hostBack = await open(wsBase);
+  await hostBack.next();
+  hostBack.send({ t: 'resume', code: room.code, token: room.token });
+  const resumed = await hostBack.next();
+  check(
+    'the host resumes the same room with its token',
+    resumed.t === 'resumed' && resumed.role === 'host',
+    JSON.stringify(resumed),
+  );
+  const peerBack = await guest2.next(4000).catch(() => null);
+  check('the guest is reconnected after the resume', peerBack?.t === 'peer' && peerBack.joined === true, JSON.stringify(peerBack));
+
+  hostBack.send({ t: 'state', s: snapshot, i: 1, e: [] });
+  const resumedStream = await guest2.next(4000).catch(() => null);
+  check('snapshots flow again after the resume', resumedStream?.t === 'state', JSON.stringify(resumedStream).slice(0, 80));
+
+  guest2.close();
+  await wait(200);
+  const guestSelf = await open(wsBase);
+  await guestSelf.next();
+  guestSelf.send({ t: 'resume', code: room.code, token: joined2.token });
+  const guestResumed = await guestSelf.next(3000).catch(() => null);
+  check(
+    'the guest can resume with its own token',
+    guestResumed?.t === 'resumed' && guestResumed.role === 'guest',
+    JSON.stringify(guestResumed),
+  );
+  guestSelf.close();
+
+  hostBack.close();
+  probe.close();
+  watcher.close();
+  await wait(1500);
+  const afterGrace = await waitForHealth();
+  check('the room is reaped once the host grace expires', afterGrace.rooms === 0, JSON.stringify(afterGrace));
 
   const finalHealth = await waitForHealth();
   check('rooms are cleaned up after everyone leaves', finalHealth.rooms === 0, JSON.stringify(finalHealth));

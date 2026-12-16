@@ -1,0 +1,42 @@
+[Unit]
+Description=Ember & Frost relay (static client + room relay)
+Documentation=https://github.com/kar0ry/emberfrost
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=emberfrost
+Group=emberfrost
+WorkingDirectory=/opt/emberfrost
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=8787
+Environment=STATIC_DIR=/opt/emberfrost/dist
+Environment=MAX_ROOMS=400
+ExecStart=/usr/bin/node /opt/emberfrost/dist-server/relay.mjs
+Restart=always
+RestartSec=2
+KillSignal=SIGTERM
+TimeoutStopSec=10
+
+MemoryHigh=200M
+MemoryMax=320M
+LimitNOFILE=8192
+TasksMax=256
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ReadOnlyPaths=/opt/emberfrost
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=emberfrost
+
+[Install]
+WantedBy=multi-user.target

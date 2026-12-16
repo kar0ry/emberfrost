@@ -5,10 +5,10 @@ export const VIEW_H = 18 * TILE;
 export const SUBSTEP = 1 / 60;
 export const MAX_STEPS_PER_FRAME = 5;
 
-export const GRAVITY = 2200;
-export const MAX_FALL = 940;
+export const GRAVITY = 1500;
+export const MAX_FALL = 700;
 export const RUN_SPEED = 195;
-export const JUMP_SPEED = 668;
+export const JUMP_SPEED = 551;
 export const JUMP_CUT = 0.45;
 export const COYOTE_TIME = 0.09;
 export const JUMP_BUFFER = 0.1;
@@ -38,6 +38,11 @@ export const PORTAL_COOLDOWN = 0.55;
 export const INPUT_LEFT = 1;
 export const INPUT_RIGHT = 2;
 export const INPUT_JUMP = 4;
+export const INPUT_DOWN = 8;
+
+export const DOOR_REACH = 26;
+export const DOOR_INNER = 12;
+export const DOOR_OPEN_TIME = 0.45;
 
 export const TILE_EMPTY = 0;
 export const TILE_SOLID = 1;
