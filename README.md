@@ -84,7 +84,7 @@ tests/              关卡校验 / 模拟 / 客户端 / 联机集成
 
 ## 文档
 
-- [docs/DESIGN.md](docs/DESIGN.md) — 机制对照表、手感数值、**八关的完整谜题链**、联机架构
+- [docs/DESIGN.md](docs/DESIGN.md) — 机制对照表、手感数值、**二十关的完整谜题链**、联机架构
 - [docs/DEPLOY.md](docs/DEPLOY.md) — 甲骨文 1C1G + Cloudflare 部署，含两道防火墙与 CF 设置清单
 - [docs/ASSETS.md](docs/ASSETS.md) — 贴图包的尺寸契约、动画表、加载链路、换素材流程
 
