@@ -1,6 +1,27 @@
 import type { SimEvent, SimState } from '../sim/sim';
 
 export type Element = 'fire' | 'water';
+export type TransportKind = 'direct' | 'turn' | 'relay';
+
+export interface IceServerConfig {
+  urls: string | string[];
+  username?: string;
+  credential?: string;
+}
+
+export interface RtcCandidateInit {
+  candidate: string;
+  sdpMid?: string | null;
+  sdpMLineIndex?: number | null;
+  usernameFragment?: string | null;
+}
+
+export interface RtcSignalPayload {
+  kind: 'offer' | 'answer' | 'candidate' | 'restart' | 'hangup';
+  sdp?: string;
+  candidate?: RtcCandidateInit | null;
+  gen: number;
+}
 
 export interface WelcomeMsg {
   t: 'welcome';
@@ -13,6 +34,7 @@ export interface RoomMsg {
   token: string;
   level: number;
   hostElement: Element;
+  iceServers?: IceServerConfig[];
 }
 
 export interface JoinedMsg {
@@ -22,6 +44,7 @@ export interface JoinedMsg {
   level: number;
   hostElement: Element;
   element: Element;
+  iceServers?: IceServerConfig[];
 }
 
 export interface WatchingMsg {
@@ -38,6 +61,9 @@ export interface ResumedMsg {
   level: number;
   hostElement: Element;
   element?: Element;
+  iceServers?: IceServerConfig[];
+  hasPeer?: boolean;
+  watchers?: number;
 }
 
 export interface PeerMsg {
@@ -58,11 +84,13 @@ export interface StateMsg {
   s: SimState;
   i: number;
   e: SimEvent[];
+  seq?: number;
 }
 
 export interface InputMsg {
   t: 'input';
   i: number;
+  seq?: number;
 }
 
 export interface ErrorMsg {
@@ -97,6 +125,21 @@ export interface PongMsg {
   ts: number;
 }
 
+export interface RtcMsg {
+  t: 'rtc';
+  sig: RtcSignalPayload;
+}
+
+export interface IceMsg {
+  t: 'ice';
+  iceServers: IceServerConfig[];
+}
+
+export interface WatchersMsg {
+  t: 'watchers';
+  count: number;
+}
+
 export type ServerMessage =
   | WelcomeMsg
   | RoomMsg
@@ -113,7 +156,10 @@ export type ServerMessage =
   | LevelMsg
   | ChatMsg
   | PingMsg
-  | PongMsg;
+  | PongMsg
+  | RtcMsg
+  | IceMsg
+  | WatchersMsg;
 
 export const ERROR_TEXT: Record<string, string> = {
   bad_json: '消息格式错误',
@@ -126,10 +172,24 @@ export const ERROR_TEXT: Record<string, string> = {
   chat_empty: '弹幕不能是空的',
 };
 
+export const DEFAULT_PROD_RELAY_URL = 'wss://relay.karory.xyz/ws';
+
 export function socketUrl(): string {
   const params = new URLSearchParams(location.search);
   const override = params.get('ws');
   if (override) return override;
+  const host = (location.hostname || location.host.split(':')[0] || '').toLowerCase();
+  if (host === 'game.karory.xyz' || host.endsWith('.pages.dev')) {
+    return DEFAULT_PROD_RELAY_URL;
+  }
   const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${scheme}//${location.host}/ws`;
+}
+
+export function formatConnectionLabel(transport: TransportKind, rtt: number | null): string {
+  const name = transport === 'direct' ? '直连' : transport === 'turn' ? 'TURN转发' : '中继';
+  if (rtt !== null && Number.isFinite(rtt) && rtt >= 0) {
+    return `${name} ${Math.round(rtt)}ms`;
+  }
+  return name;
 }

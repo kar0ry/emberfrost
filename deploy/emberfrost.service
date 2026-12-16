@@ -14,6 +14,11 @@ Environment=HOST=127.0.0.1
 Environment=PORT=8787
 Environment=STATIC_DIR=/opt/emberfrost/dist
 Environment=MAX_ROOMS=400
+# 启用北京 TURN 短期凭据签发（与 /etc/turnserver.conf 的 static-auth-secret 保持一致）
+# Environment=TURN_HOST=114.116.226.176
+# Environment=TURN_PORT=3478
+# Environment=TURN_SECRET=replace-with-openssl-rand-hex-32
+# Environment=TURN_TTL_SEC=3600
 ExecStart=/usr/bin/node /opt/emberfrost/dist-server/relay.mjs
 Restart=always
 RestartSec=2

@@ -3,6 +3,7 @@ import { SpriteAtlas } from './atlas';
 import { SpriteLayer } from './sprite-layer';
 import { boxRect, doorRect, gemRect, itemRect, moverRect, switchRect, type Rect } from '../sim/geometry';
 import { tileAt } from '../sim/level';
+import type { TransportKind } from '../net/protocol';
 import type { PlayerState, Sim, SimEvent } from '../sim/sim';
 import type { ParsedLevel } from '../sim/types';
 
@@ -20,6 +21,7 @@ export interface HudInfo {
   mode: 'local' | 'host' | 'guest';
   connection: string;
   connectionState: 'off' | 'on' | 'wait';
+  transport?: TransportKind;
   waiting: boolean;
   hintTimer: number;
   starTimes: [number, number, number];
@@ -757,12 +759,28 @@ export class Renderer {
     void starCount;
 
     if (hud.mode !== 'local') {
+      ctx.font = '12px system-ui, "PingFang SC", sans-serif';
+      const text = `\u25cf ${hud.connection}`;
+      const textWidth = ctx.measureText(text).width;
+      const pillW = textWidth + 20;
+      const pillX = VIEW_W - 14 - pillW;
+      const pillY = VIEW_H - 35;
+      ctx.fillStyle = 'rgba(10,14,26,0.68)';
+      roundRect(ctx, pillX, pillY, pillW, 24, 10);
+      ctx.fill();
       ctx.textAlign = 'right';
-      ctx.font = '12px system-ui, sans-serif';
       const state = hud.connectionState;
       ctx.fillStyle =
-        state === 'on' ? 'rgba(78,240,138,0.95)' : state === 'wait' ? 'rgba(255,211,92,0.95)' : 'rgba(255,107,107,0.95)';
-      ctx.fillText(`\u25cf ${hud.connection}`, VIEW_W - 24, VIEW_H - 22);
+        state === 'on'
+          ? hud.transport === 'turn'
+            ? 'rgba(92,214,255,0.95)'
+            : hud.transport === 'relay'
+              ? 'rgba(255,211,92,0.95)'
+              : 'rgba(78,240,138,0.95)'
+          : state === 'wait'
+            ? 'rgba(255,211,92,0.95)'
+            : 'rgba(255,107,107,0.95)';
+      ctx.fillText(text, VIEW_W - 24, VIEW_H - 22);
     }
 
     if (hud.waiting) {

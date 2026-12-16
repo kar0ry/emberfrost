@@ -1,5 +1,6 @@
+import { createHmac } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -77,6 +78,8 @@ if (!existsSync(script)) {
   process.exit(1);
 }
 
+const TURN_TEST_SECRET = 'ci-test-turn-secret-12345';
+
 const server = spawn(process.execPath, [script], {
   env: {
     ...process.env,
@@ -86,6 +89,10 @@ const server = spawn(process.execPath, [script], {
     HOST_GRACE_MS: '900',
     SWEEP_MS: '200',
     MAX_WATCHERS: '2',
+    TURN_HOST: '114.116.226.176',
+    TURN_PORT: '3478',
+    TURN_SECRET: TURN_TEST_SECRET,
+    TURN_TTL_SEC: '600',
   },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
@@ -283,6 +290,90 @@ try {
 
   const finalHealth = await waitForHealth();
   check('rooms are cleaned up after everyone leaves', finalHealth.rooms === 0, JSON.stringify(finalHealth));
+
+  // WebRTC signaling, TURN short-term credentials, and watcher-only routing
+  check('healthz exposes turnConfigured without leaking TURN_SECRET', health.turnConfigured === true && !JSON.stringify(health).includes(TURN_TEST_SECRET));
+  const clientBundle = readFileSync(resolve(root, 'dist/assets/app.js'), 'utf8');
+  check('client bundle does not contain TURN_SECRET', !clientBundle.includes(TURN_TEST_SECRET));
+
+  const rtcHost = await open(wsBase);
+  await rtcHost.next();
+  rtcHost.send({ t: 'host', level: 2, element: 'fire', rtc: true });
+  const rtcRoom = await rtcHost.next();
+  const hostTurn = rtcRoom.iceServers?.find((s) => Boolean(s.username));
+  const hostExpectedCred = hostTurn?.username
+    ? createHmac('sha1', TURN_TEST_SECRET).update(hostTurn.username).digest('base64')
+    : '';
+  check(
+    'room returns STUN + HMAC-SHA1 TURN credentials without static secrets',
+    Array.isArray(rtcRoom.iceServers) &&
+      rtcRoom.iceServers.length >= 2 &&
+      Boolean(hostTurn && hostTurn.credential === hostExpectedCred),
+    JSON.stringify(rtcRoom.iceServers),
+  );
+
+  const rtcGuest = await open(wsBase);
+  await rtcGuest.next();
+  rtcGuest.send({ t: 'join', code: rtcRoom.code, level: 1, rtc: true });
+  const rtcJoined = await rtcGuest.next();
+  const guestTurn = rtcJoined.iceServers?.find((s) => Boolean(s.username));
+  check('joined returns TURN credentials for the guest', Boolean(guestTurn?.username && guestTurn?.credential));
+  await rtcHost.next(); // peer joined
+
+  const rtcWatcher = await open(wsBase);
+  await rtcWatcher.next();
+  rtcWatcher.send({ t: 'watch', code: rtcRoom.code });
+  await rtcWatcher.next(); // watching
+  const watcherNotice = await rtcHost.next();
+  check('rtc-capable host receives watcher count updates', watcherNotice.t === 'watchers' && watcherNotice.count === 1, JSON.stringify(watcherNotice));
+
+  rtcHost.send({ t: 'rtc', sig: { kind: 'offer', sdp: 'v=0-offer', gen: 1 } });
+  const relayedOffer = await rtcGuest.next();
+  check('rtc offer is relayed from host to guest', relayedOffer.t === 'rtc' && relayedOffer.sig.kind === 'offer', JSON.stringify(relayedOffer));
+  rtcGuest.send({ t: 'rtc', sig: { kind: 'answer', sdp: 'v=0-answer', gen: 1 } });
+  const relayedAnswer = await rtcHost.next();
+  check('rtc answer is relayed from guest to host', relayedAnswer.t === 'rtc' && relayedAnswer.sig.kind === 'answer', JSON.stringify(relayedAnswer));
+
+  rtcWatcher.send({ t: 'rtc', sig: { kind: 'offer', sdp: 'fake', gen: 9 } });
+  await wait(120);
+  check('watchers cannot inject rtc signaling frames', rtcHost.drain().every((m) => m.t !== 'rtc') && rtcWatcher.drain().every((m) => m.t !== 'rtc'));
+
+  rtcHost.send({ t: 'state', s: snapshot, i: 1, e: [], watchersOnly: true });
+  const watcherOnlyState = await rtcWatcher.next();
+  await wait(120);
+  check(
+    'watchersOnly state reaches spectators without duplicating to guest',
+    watcherOnlyState.t === 'state' && rtcGuest.drain().every((m) => m.t !== 'state'),
+  );
+
+  rtcHost.send({ t: 'level', n: 7, watchersOnly: true });
+  const watcherLevel = await rtcWatcher.next();
+  await wait(120);
+  check(
+    'watchersOnly level updates spectators without duplicating to guest',
+    watcherLevel.t === 'level' && watcherLevel.n === 7 && rtcGuest.drain().every((m) => m.t !== 'level'),
+  );
+
+  rtcHost.send({ t: 'iceReq' });
+  const refreshedIce = await rtcHost.next();
+  check('iceReq issues refreshed ICE credentials', refreshedIce.t === 'ice' && Array.isArray(refreshedIce.iceServers));
+
+  rtcHost.close();
+  await rtcGuest.next(); // peerPaused
+  const rtcHost2 = await open(wsBase);
+  await rtcHost2.next();
+  rtcHost2.send({ t: 'resume', code: rtcRoom.code, token: rtcRoom.token, rtc: true });
+  const rtcResumed = await rtcHost2.next();
+  check(
+    'host resume reports hasPeer, watchers count, and fresh iceServers',
+    rtcResumed.t === 'resumed' && rtcResumed.hasPeer === true && rtcResumed.watchers === 1 && Array.isArray(rtcResumed.iceServers),
+    JSON.stringify(rtcResumed),
+  );
+
+  rtcHost2.close();
+  rtcGuest.close();
+  rtcWatcher.close();
+  await wait(1300);
 } catch (error) {
   failures.push(`unexpected error: ${error.message}`);
   console.error(error);

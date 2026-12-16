@@ -7,6 +7,7 @@ import { runDanmakuTests } from './danmaku.test';
 import { runSolvableTests } from './solvable.test';
 import { runPlaythroughTests } from './playthrough.test';
 import { runArtRenderTests } from './art-render.test';
+import { runWebRtcTests } from './webrtc.test';
 
 runAtlasTests();
 runLevelValidation();
@@ -16,4 +17,5 @@ runDanmakuTests();
 runSolvableTests();
 runPlaythroughTests();
 await runArtRenderTests();
+await runWebRtcTests();
 process.exit(report());

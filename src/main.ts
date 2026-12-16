@@ -1,7 +1,7 @@
 import './styles.css';
 import { Sfx } from './audio';
 import { NetClient } from './net/client';
-import { ERROR_TEXT, type Element } from './net/protocol';
+import { ERROR_TEXT, formatConnectionLabel, type Element, type TransportKind } from './net/protocol';
 import { Renderer, type HudInfo } from './render/renderer';
 import { INPUT_DOWN, INPUT_JUMP, INPUT_LEFT, INPUT_RIGHT, MAX_STEPS_PER_FRAME, SUBSTEP } from './sim/constants';
 import { parseLevel } from './sim/level';
@@ -103,6 +103,7 @@ class App {
         this.wakeLock = null;
       } else if (this.scene === 'game') {
         void this.acquireWakeLock();
+        this.net?.onVisibilityReturn();
       }
       this.accumulator = 0;
     });
@@ -353,6 +354,10 @@ class App {
     return (this.mode === 'host' || this.mode === 'guest') && !this.remotePeerJoined;
   }
 
+  private localOnlineInput(): number {
+    return this.readInput(FIRE_KEYS) | this.readInput(WATER_KEYS) | (this.touch?.bits(this.localElement) ?? 0);
+  }
+
   private stepSim(dt: number): void {
     const sim = this.sim;
     if (!sim) return;
@@ -376,10 +381,10 @@ class App {
       this.stateTimer += dt;
       if (this.stateTimer >= 0.05) {
         this.stateTimer = 0;
-        this.net?.sendState(sim.state(), this.readInput(FIRE_KEYS), outbound);
+        this.net?.sendState(sim.state(), this.localOnlineInput(), outbound);
       }
     } else if (this.mode === 'guest') {
-      const input = this.readInput(WATER_KEYS);
+      const input = this.localOnlineInput();
       this.inputTimer += dt;
       if (input !== this.lastSentInput || this.inputTimer >= 1 / 30) {
         this.inputTimer = 0;
@@ -426,14 +431,15 @@ class App {
     const sim = this.sim;
     if (!sim) return;
     const connected = this.mode === 'spectate' || this.mode === 'guest' || this.remotePeerJoined;
-    const rtt = this.net?.rtt;
+    const transport: TransportKind = this.net?.transport ?? 'relay';
+    const rtt = this.net?.rtt ?? null;
     const label =
       this.mode === 'spectate'
-        ? '观战中'
+        ? rtt !== null && Number.isFinite(rtt)
+          ? `观战中 · 中继 ${Math.round(rtt)}ms`
+          : '观战中 · 中继'
         : connected
-          ? rtt && rtt > 0
-            ? `已连接 ${Math.round(rtt)}ms`
-            : '已连接'
+          ? formatConnectionLabel(transport, rtt)
           : this.waiting
             ? '等待同伴'
             : '未连接';
@@ -442,6 +448,7 @@ class App {
       mode: this.mode === 'spectate' ? 'guest' : this.mode,
       connection: this.mode === 'local' ? '' : label,
       connectionState: this.mode === 'local' ? 'off' : connected ? 'on' : 'wait',
+      transport: connected ? (this.mode === 'spectate' ? 'relay' : transport) : undefined,
       waiting: this.mode === 'host' && !this.remotePeerJoined,
       hintTimer: this.hintTimer,
       starTimes: sim.level.times,
@@ -605,7 +612,7 @@ class App {
         this.remoteInput = input;
       },
       onRestart: () => {
-        if (this.mode === 'guest' && this.sim) {
+        if ((this.mode === 'guest' || this.mode === 'spectate') && this.sim) {
           this.sim.reset();
           this.hintTimer = 4;
           this.completeTimer = 0;
@@ -613,7 +620,7 @@ class App {
         }
       },
       onLevel: (level) => {
-        if (this.mode === 'guest') this.loadLevel(level - 1);
+        if (this.mode === 'guest' || this.mode === 'spectate') this.loadLevel(level - 1);
       },
       onError: (code) => {
         this.onlineError = ERROR_TEXT[code] ?? `出错了：${code}`;

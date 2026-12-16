@@ -3,6 +3,7 @@ import { createReadStream, statSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { Socket } from 'node:net';
 import { extname, join, normalize, resolve } from 'node:path';
+import { buildIceServers, isTurnConfigured } from './ice';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const HOST = process.env.HOST ?? '127.0.0.1';
@@ -17,6 +18,8 @@ const MAX_CONN_PER_IP = Number(process.env.MAX_CONN_PER_IP ?? 8);
 const STATE_PER_SEC = 40;
 const INPUT_PER_SEC = 60;
 const CHAT_PER_SEC = 4;
+const RTC_PER_SEC = 100;
+const ICE_PER_SEC = 5;
 const CHAT_MAX = 60;
 const CHAT_COLORS = 5;
 
@@ -43,6 +46,11 @@ interface Client {
   windowLimit: number;
   chatStart: number;
   chatCount: number;
+  rtcCap: boolean;
+  rtcStart: number;
+  rtcCount: number;
+  iceStart: number;
+  iceCount: number;
 }
 
 interface Room {
@@ -87,6 +95,32 @@ function chatOk(client: Client): boolean {
   }
   client.chatCount += 1;
   return client.chatCount <= CHAT_PER_SEC;
+}
+
+function rtcOk(client: Client): boolean {
+  const now = Date.now();
+  if (now - client.rtcStart >= 1000) {
+    client.rtcStart = now;
+    client.rtcCount = 0;
+  }
+  client.rtcCount += 1;
+  return client.rtcCount <= RTC_PER_SEC;
+}
+
+function iceOk(client: Client): boolean {
+  const now = Date.now();
+  if (now - client.iceStart >= 1000) {
+    client.iceStart = now;
+    client.iceCount = 0;
+  }
+  client.iceCount += 1;
+  return client.iceCount <= ICE_PER_SEC;
+}
+
+function notifyHostWatchers(room: Room): void {
+  if (room.host && room.host.rtcCap) {
+    relay(room.host, { t: 'watchers', count: room.watchers.length });
+  }
 }
 
 function otherElement(element: Element): Element {
@@ -191,6 +225,7 @@ function detach(client: Client): void {
     return;
   }
   room.watchers = room.watchers.filter((watcher) => watcher !== client);
+  notifyHostWatchers(room);
   if (!room.host && !room.guest && room.watchers.length === 0 && Date.now() > room.hostGraceUntil) {
     rooms.delete(code);
   }
@@ -254,9 +289,17 @@ function handleMessage(client: Client, raw: string): void {
     client.roomCode = code;
     client.role = 'host';
     client.token = room.hostToken;
+    client.rtcCap = Boolean(msg.rtc);
     sendText(
       client,
-      JSON.stringify({ t: 'room', code, token: room.hostToken, level: room.level, hostElement }),
+      JSON.stringify({
+        t: 'room',
+        code,
+        token: room.hostToken,
+        level: room.level,
+        hostElement,
+        iceServers: buildIceServers(`${code}-host`),
+      }),
     );
     log('room created', code, 'element', hostElement, 'rooms:', rooms.size);
     return;
@@ -276,9 +319,19 @@ function handleMessage(client: Client, raw: string): void {
       client.roomCode = code;
       client.role = 'host';
       client.token = token;
+      client.rtcCap = Boolean(msg.rtc);
       sendText(
         client,
-        JSON.stringify({ t: 'resumed', role: 'host', code, level: room.level, hostElement: room.hostElement }),
+        JSON.stringify({
+          t: 'resumed',
+          role: 'host',
+          code,
+          level: room.level,
+          hostElement: room.hostElement,
+          hasPeer: Boolean(room.guest),
+          watchers: room.watchers.length,
+          iceServers: buildIceServers(`${code}-host`),
+        }),
       );
       relay(room.guest, { t: 'peer', joined: true });
       for (const watcher of room.watchers) relay(watcher, { t: 'peer', joined: true });
@@ -290,6 +343,7 @@ function handleMessage(client: Client, raw: string): void {
       client.roomCode = code;
       client.role = 'guest';
       client.token = token;
+      client.rtcCap = Boolean(msg.rtc);
       sendText(
         client,
         JSON.stringify({
@@ -299,6 +353,8 @@ function handleMessage(client: Client, raw: string): void {
           level: room.level,
           hostElement: room.hostElement,
           element: otherElement(room.hostElement),
+          hasPeer: Boolean(room.host),
+          iceServers: buildIceServers(`${code}-guest`),
         }),
       );
       relay(room.host, { t: 'peer', joined: true });
@@ -327,6 +383,7 @@ function handleMessage(client: Client, raw: string): void {
       client,
       JSON.stringify({ t: 'watching', code, level: room.level, hostElement: room.hostElement }),
     );
+    notifyHostWatchers(room);
     log('watcher joined', code, room.watchers.length);
     return;
   }
@@ -347,6 +404,7 @@ function handleMessage(client: Client, raw: string): void {
     client.roomCode = code;
     client.role = 'guest';
     client.token = room.guestToken;
+    client.rtcCap = Boolean(msg.rtc);
     sendText(
       client,
       JSON.stringify({
@@ -356,6 +414,7 @@ function handleMessage(client: Client, raw: string): void {
         level: room.level,
         hostElement: room.hostElement,
         element: otherElement(room.hostElement),
+        iceServers: buildIceServers(`${code}-guest`),
       }),
     );
     relay(room.host, { t: 'peer', joined: true });
@@ -371,7 +430,7 @@ function handleMessage(client: Client, raw: string): void {
   if (type === 'state') {
     if (client.role !== 'host' || !rateOk(client, STATE_PER_SEC)) return;
     const payload = { t: 'state', s: msg.s, i: msg.i, e: msg.e };
-    relay(room.guest, payload);
+    if (!msg.watchersOnly) relay(room.guest, payload);
     for (const watcher of room.watchers) relay(watcher, payload);
     return;
   }
@@ -390,8 +449,41 @@ function handleMessage(client: Client, raw: string): void {
   }
   if (type === 'restart' || type === 'level' || type === 'ready') {
     if (client.role !== 'host') return;
-    if (type === 'level') room.level = Number(msg.n ?? room.level);
-    relay(room.guest, msg);
+    let payload: Record<string, unknown>;
+    if (type === 'level') {
+      room.level = Number(msg.n ?? room.level);
+      payload = { t: 'level', n: room.level };
+    } else {
+      payload = { t: type };
+    }
+    if (!msg.watchersOnly) relay(room.guest, payload);
+    if (type === 'level') {
+      for (const watcher of room.watchers) relay(watcher, payload);
+    }
+    return;
+  }
+  if (type === 'rtc') {
+    if ((client.role !== 'host' && client.role !== 'guest') || !rtcOk(client)) return;
+    const sig = msg.sig as Record<string, unknown> | undefined;
+    if (!sig || typeof sig !== 'object') return;
+    const kind = sig.kind;
+    if (
+      kind !== 'offer' &&
+      kind !== 'answer' &&
+      kind !== 'candidate' &&
+      kind !== 'restart' &&
+      kind !== 'hangup'
+    ) {
+      return;
+    }
+    if (typeof sig.gen !== 'number' || !Number.isFinite(sig.gen)) return;
+    const target = client.role === 'host' ? room.guest : room.host;
+    relay(target, { t: 'rtc', sig });
+    return;
+  }
+  if (type === 'iceReq') {
+    if ((client.role !== 'host' && client.role !== 'guest') || !iceOk(client)) return;
+    sendText(client, JSON.stringify({ t: 'ice', iceServers: buildIceServers(`${room.code}-${client.role}`) }));
     return;
   }
   if (type === 'leave') {
@@ -439,6 +531,11 @@ function onUpgrade(req: IncomingMessage, socket: Socket): void {
     windowLimit: STATE_PER_SEC,
     chatStart: Date.now(),
     chatCount: 0,
+    rtcCap: false,
+    rtcStart: Date.now(),
+    rtcCount: 0,
+    iceStart: Date.now(),
+    iceCount: 0,
   };
   clients.add(client);
   ipCounts.set(ip, count + 1);
@@ -594,7 +691,15 @@ const server = createServer((req, res) => {
   const url = req.url ?? '/';
   if (url === '/healthz') {
     res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ ok: true, rooms: rooms.size, clients: clients.size, uptime: process.uptime() }));
+    res.end(
+      JSON.stringify({
+        ok: true,
+        rooms: rooms.size,
+        clients: clients.size,
+        uptime: process.uptime(),
+        turnConfigured: isTurnConfigured(),
+      }),
+    );
     return;
   }
   if (url === '/metrics') {

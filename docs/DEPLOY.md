@@ -84,6 +84,11 @@ sudo /tmp/emberfrost-src/deploy/setup.sh --domain game.example.com --src /tmp/em
 | `MAX_WATCHERS` | `4` | 单个房间的观战位上限 |
 | `MAX_CONN_PER_IP` | `8` | 每 IP 并发连接上限 |
 | `SWEEP_MS` | 25 秒 | 清扫任务间隔 |
+| `TURN_HOST` / `TURN_PORT` | 空 / `3478` | 北京 coturn 公网 IP 与端口，配置 `TURN_SECRET` 后向玩家下发 TURN 凭据 |
+| `TURN_SECRET` | 空 | 与 coturn `static-auth-secret` 一致的 HMAC 共享密钥（严禁写入前端） |
+| `TURN_TTL_SEC` | `3600` | TURN 短期凭据有效期（秒） |
+
+> 联机传输层已升级为 **WebRTC 直连 → 北京 TURN 转发 → WebSocket 保底** 三级结构，coturn 部署、安全组端口与实测验证请看 [docs/TURN.md](TURN.md)。
 
 ## 5. 1G 内存的几条硬要求
 
