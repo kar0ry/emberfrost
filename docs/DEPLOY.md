@@ -72,6 +72,19 @@ sudo /tmp/emberfrost-src/deploy/setup.sh --domain game.example.com --src /tmp/em
 
 `relay` 用 `CF-Connecting-IP` 头做每 IP 连接数限制（默认 8 个），所以在 CF 后面也不会把所有人当成同一个 IP。
 
+## 4.5 可调环境变量
+
+| 变量 | 默认 | 作用 |
+| --- | --- | --- |
+| `PORT` / `HOST` | `8787` / `127.0.0.1` | 监听地址，保持回环，外网走 Caddy |
+| `STATIC_DIR` | `./dist` | 静态目录 |
+| `MAX_ROOMS` | `400` | 房间上限 |
+| `ROOM_IDLE_MS` | 20 分钟 | 完全无活动的房间回收时间 |
+| `HOST_GRACE_MS` | 60 秒 | 房主掉线后房间保留多久等它回来 |
+| `MAX_WATCHERS` | `4` | 单个房间的观战位上限 |
+| `MAX_CONN_PER_IP` | `8` | 每 IP 并发连接上限 |
+| `SWEEP_MS` | 25 秒 | 清扫任务间隔 |
+
 ## 5. 1G 内存的几条硬要求
 
 - **swap 必须有**：2G swap + `vm.swappiness=20`（`setup.sh` 已做）。

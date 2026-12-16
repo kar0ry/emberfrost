@@ -1,5 +1,7 @@
 import type { SimEvent, SimState } from '../sim/sim';
 
+export type Element = 'fire' | 'water';
+
 export interface WelcomeMsg {
   t: 'welcome';
   id: number;
@@ -8,18 +10,43 @@ export interface WelcomeMsg {
 export interface RoomMsg {
   t: 'room';
   code: string;
+  token: string;
   level: number;
+  hostElement: Element;
 }
 
 export interface JoinedMsg {
   t: 'joined';
   code: string;
+  token: string;
   level: number;
+  hostElement: Element;
+  element: Element;
+}
+
+export interface WatchingMsg {
+  t: 'watching';
+  code: string;
+  level: number;
+  hostElement: Element;
+}
+
+export interface ResumedMsg {
+  t: 'resumed';
+  role: 'host' | 'guest';
+  code: string;
+  level: number;
+  hostElement: Element;
+  element?: Element;
 }
 
 export interface PeerMsg {
   t: 'peer';
   joined: boolean;
+}
+
+export interface PeerPausedMsg {
+  t: 'peerPaused';
 }
 
 export interface PeerLeftMsg {
@@ -54,6 +81,7 @@ export interface LevelMsg {
 
 export interface PingMsg {
   t: 'ping';
+  ts?: number;
 }
 
 export interface PongMsg {
@@ -65,7 +93,10 @@ export type ServerMessage =
   | WelcomeMsg
   | RoomMsg
   | JoinedMsg
+  | WatchingMsg
+  | ResumedMsg
   | PeerMsg
+  | PeerPausedMsg
   | PeerLeftMsg
   | StateMsg
   | InputMsg
@@ -82,6 +113,7 @@ export const ERROR_TEXT: Record<string, string> = {
   room_full: '这个房间已经有两个人了',
   not_in_room: '你还没有加入房间',
   unknown_type: '未知消息',
+  too_many_watchers: '这个房间的观战位满了',
 };
 
 export function socketUrl(): string {

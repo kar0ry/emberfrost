@@ -9,6 +9,9 @@ const HOST = process.env.HOST ?? '127.0.0.1';
 const STATIC_DIR = resolve(process.env.STATIC_DIR ?? join(process.cwd(), 'dist'));
 const MAX_ROOMS = Number(process.env.MAX_ROOMS ?? 400);
 const ROOM_IDLE_MS = Number(process.env.ROOM_IDLE_MS ?? 20 * 60 * 1000);
+const HOST_GRACE_MS = Number(process.env.HOST_GRACE_MS ?? 60 * 1000);
+const MAX_WATCHERS = Number(process.env.MAX_WATCHERS ?? 4);
+const SWEEP_MS = Number(process.env.SWEEP_MS ?? 25000);
 const MAX_MSG_BYTES = Number(process.env.MAX_MSG_BYTES ?? 16 * 1024);
 const MAX_CONN_PER_IP = Number(process.env.MAX_CONN_PER_IP ?? 8);
 const STATE_PER_SEC = 40;
@@ -17,7 +20,8 @@ const INPUT_PER_SEC = 60;
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
-type Role = 'host' | 'guest';
+type Role = 'host' | 'guest' | 'watcher';
+type Element = 'fire' | 'water';
 
 interface Client {
   id: number;
@@ -25,6 +29,7 @@ interface Client {
   ip: string;
   roomCode: string | null;
   role: Role | null;
+  token: string | null;
   buffer: Buffer;
   fragments: Buffer[];
   fragmentOpcode: number;
@@ -38,8 +43,13 @@ interface Client {
 interface Room {
   code: string;
   level: number;
+  hostElement: Element;
   host: Client | null;
   guest: Client | null;
+  watchers: Client[];
+  hostToken: string;
+  guestToken: string | null;
+  hostGraceUntil: number;
   createdAt: number;
   lastActive: number;
 }
@@ -51,6 +61,14 @@ let nextClientId = 1;
 
 function log(...args: unknown[]) {
   console.log(new Date().toISOString(), ...args);
+}
+
+function randomToken(): string {
+  return Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 10);
+}
+
+function otherElement(element: Element): Element {
+  return element === 'fire' ? 'water' : 'fire';
 }
 
 function randomCode(): string {
@@ -137,21 +155,22 @@ function detach(client: Client): void {
   client.roomCode = null;
   if (room.host === client) {
     room.host = null;
-    if (room.guest) {
-      sendText(room.guest, JSON.stringify({ t: 'peerLeft' }));
-      room.guest.roomCode = null;
-      room.guest.role = null;
-      room.guest = null;
-    }
-    rooms.delete(code);
-    log('room closed', code);
+    room.hostGraceUntil = Date.now() + HOST_GRACE_MS;
+    if (room.guest) sendText(room.guest, JSON.stringify({ t: 'peerPaused' }));
+    log('host paused, room kept for', HOST_GRACE_MS, 'ms', code);
     return;
   }
   if (room.guest === client) {
     room.guest = null;
-    if (room.host) sendText(room.host, JSON.stringify({ t: 'peerLeft' }));
+    if (room.host) sendText(room.host, JSON.stringify({ t: 'peer', joined: false }));
+    else if (room.watchers.length === 0 && Date.now() > room.hostGraceUntil) rooms.delete(code);
     room.lastActive = Date.now();
     log('guest left room', code);
+    return;
+  }
+  room.watchers = room.watchers.filter((watcher) => watcher !== client);
+  if (!room.host && !room.guest && room.watchers.length === 0 && Date.now() > room.hostGraceUntil) {
+    rooms.delete(code);
   }
 }
 
@@ -185,7 +204,7 @@ function handleMessage(client: Client, raw: string): void {
   }
   const type = msg.t;
   if (type === 'ping') {
-    sendText(client, JSON.stringify({ t: 'pong', ts: Date.now() }));
+    sendText(client, JSON.stringify({ t: 'pong', ts: msg.ts ?? 0 }));
     return;
   }
   if (type === 'host') {
@@ -195,19 +214,98 @@ function handleMessage(client: Client, raw: string): void {
       return;
     }
     const code = randomCode();
+    const hostElement: Element = msg.element === 'water' ? 'water' : 'fire';
     const room: Room = {
       code,
       level: Number(msg.level ?? 1),
+      hostElement,
       host: client,
       guest: null,
+      watchers: [],
+      hostToken: randomToken(),
+      guestToken: null,
+      hostGraceUntil: 0,
       createdAt: Date.now(),
       lastActive: Date.now(),
     };
     rooms.set(code, room);
     client.roomCode = code;
     client.role = 'host';
-    sendText(client, JSON.stringify({ t: 'room', code, level: msg.level ?? 1 }));
-    log('room created', code, 'rooms:', rooms.size);
+    client.token = room.hostToken;
+    sendText(
+      client,
+      JSON.stringify({ t: 'room', code, token: room.hostToken, level: room.level, hostElement }),
+    );
+    log('room created', code, 'element', hostElement, 'rooms:', rooms.size);
+    return;
+  }
+
+  if (type === 'resume') {
+    const code = String(msg.code ?? '').toUpperCase().trim();
+    const token = String(msg.token ?? '');
+    const room = rooms.get(code);
+    if (!room || !token) {
+      sendText(client, JSON.stringify({ t: 'error', code: 'no_room' }));
+      return;
+    }
+    if (token === room.hostToken && !room.host) {
+      room.host = client;
+      room.hostGraceUntil = 0;
+      client.roomCode = code;
+      client.role = 'host';
+      client.token = token;
+      sendText(
+        client,
+        JSON.stringify({ t: 'resumed', role: 'host', code, level: room.level, hostElement: room.hostElement }),
+      );
+      relay(room.guest, { t: 'peer', joined: true });
+      for (const watcher of room.watchers) relay(watcher, { t: 'peer', joined: true });
+      log('host resumed', code);
+      return;
+    }
+    if (token === room.guestToken && !room.guest) {
+      room.guest = client;
+      client.roomCode = code;
+      client.role = 'guest';
+      client.token = token;
+      sendText(
+        client,
+        JSON.stringify({
+          t: 'resumed',
+          role: 'guest',
+          code,
+          level: room.level,
+          hostElement: room.hostElement,
+          element: otherElement(room.hostElement),
+        }),
+      );
+      relay(room.host, { t: 'peer', joined: true });
+      log('guest resumed', code);
+      return;
+    }
+    sendText(client, JSON.stringify({ t: 'error', code: 'no_room' }));
+    return;
+  }
+
+  if (type === 'watch') {
+    const code = String(msg.code ?? '').toUpperCase().trim();
+    const room = rooms.get(code);
+    if (!room || (!room.host && !room.guest)) {
+      sendText(client, JSON.stringify({ t: 'error', code: 'no_room' }));
+      return;
+    }
+    if (room.watchers.length >= MAX_WATCHERS) {
+      sendText(client, JSON.stringify({ t: 'error', code: 'too_many_watchers' }));
+      return;
+    }
+    room.watchers.push(client);
+    client.roomCode = code;
+    client.role = 'watcher';
+    sendText(
+      client,
+      JSON.stringify({ t: 'watching', code, level: room.level, hostElement: room.hostElement }),
+    );
+    log('watcher joined', code, room.watchers.length);
     return;
   }
   if (type === 'join') {
@@ -222,10 +320,22 @@ function handleMessage(client: Client, raw: string): void {
       return;
     }
     room.guest = client;
+    room.guestToken = randomToken();
     room.lastActive = Date.now();
     client.roomCode = code;
     client.role = 'guest';
-    sendText(client, JSON.stringify({ t: 'joined', code, level: room.level }));
+    client.token = room.guestToken;
+    sendText(
+      client,
+      JSON.stringify({
+        t: 'joined',
+        code,
+        token: room.guestToken,
+        level: room.level,
+        hostElement: room.hostElement,
+        element: otherElement(room.hostElement),
+      }),
+    );
     relay(room.host, { t: 'peer', joined: true });
     log('room joined', code);
     return;
@@ -238,7 +348,9 @@ function handleMessage(client: Client, raw: string): void {
   room.lastActive = Date.now();
   if (type === 'state') {
     if (client.role !== 'host' || !rateOk(client, STATE_PER_SEC)) return;
-    relay(room.guest, { t: 'state', s: msg.s, i: msg.i, e: msg.e });
+    const payload = { t: 'state', s: msg.s, i: msg.i, e: msg.e };
+    relay(room.guest, payload);
+    for (const watcher of room.watchers) relay(watcher, payload);
     return;
   }
   if (type === 'input') {
@@ -289,6 +401,7 @@ function onUpgrade(req: IncomingMessage, socket: Socket): void {
     buffer: Buffer.alloc(0),
     fragments: [],
     fragmentOpcode: 0,
+    token: null,
     closed: false,
     alive: true,
     windowStart: Date.now(),
@@ -479,14 +592,25 @@ setInterval(() => {
   }
   const now = Date.now();
   for (const [code, room] of rooms) {
+    if (!room.host && room.hostGraceUntil > 0 && now > room.hostGraceUntil) {
+      if (room.guest) {
+        sendText(room.guest, JSON.stringify({ t: 'peerLeft' }));
+        closeClient(room.guest, 1000, 'host gone');
+      }
+      for (const watcher of room.watchers) closeClient(watcher, 1000, 'host gone');
+      rooms.delete(code);
+      log('room expired after host grace', code);
+      continue;
+    }
     if (now - room.lastActive > ROOM_IDLE_MS) {
       if (room.host) closeClient(room.host, 1000, 'idle');
       if (room.guest) closeClient(room.guest, 1000, 'idle');
+      for (const watcher of room.watchers) closeClient(watcher, 1000, 'idle');
       rooms.delete(code);
       log('room expired', code);
     }
   }
-}, 25_000);
+}, SWEEP_MS);
 
 server.listen(PORT, HOST, () => {
   log(`relay listening on http://${HOST}:${PORT} (static: ${STATIC_DIR})`);

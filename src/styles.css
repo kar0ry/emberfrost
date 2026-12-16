@@ -566,20 +566,43 @@ kbd {
   }
 }
 
+#rotate {
+  display: none;
+}
+
 @media (orientation: portrait) and (pointer: coarse) {
   #app {
-    align-items: start;
-    padding-top: max(6px, env(safe-area-inset-top));
+    display: none;
   }
-  #stage {
-    width: 100vw;
-    height: 56.25vw;
-    border-radius: 0;
+  #rotate {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    gap: 14px;
+    padding: 32px;
+    text-align: center;
+    color: var(--text);
+    background: radial-gradient(circle at 50% 30%, #16203c, #07080f 70%);
+    font-size: 16px;
+    line-height: 1.8;
   }
-  .touch-pad {
-    bottom: auto;
-    top: calc(56.25vw + 18px);
+  #rotate strong {
+    display: block;
+    font-size: 20px;
+    letter-spacing: 2px;
   }
+}
+
+.touch-layer.touch-solo .touch-pad {
+  left: max(12px, env(safe-area-inset-left));
+  right: auto;
+}
+
+.touch-layer.touch-solo .touch-jump {
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(30px, env(safe-area-inset-bottom));
 }
 
 @media (orientation: landscape) and (max-height: 420px) {

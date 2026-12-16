@@ -1,7 +1,7 @@
 import './styles.css';
 import { Sfx } from './audio';
 import { NetClient } from './net/client';
-import { ERROR_TEXT } from './net/protocol';
+import { ERROR_TEXT, type Element } from './net/protocol';
 import { Renderer, type HudInfo } from './render/renderer';
 import { INPUT_JUMP, INPUT_LEFT, INPUT_RIGHT, MAX_STEPS_PER_FRAME, SUBSTEP } from './sim/constants';
 import { parseLevel } from './sim/level';
@@ -28,7 +28,7 @@ const FIRE_KEYS = { left: 'KeyA', right: 'KeyD', jump: 'KeyW' } as const;
 const WATER_KEYS = { left: 'ArrowLeft', right: 'ArrowRight', jump: 'ArrowUp' } as const;
 
 type Scene = 'menu' | 'levels' | 'online' | 'help' | 'game' | 'paused' | 'result';
-type Mode = 'local' | 'host' | 'guest';
+type Mode = 'local' | 'host' | 'guest' | 'spectate';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const overlay = document.getElementById('overlay') as HTMLElement;
@@ -51,6 +51,7 @@ function loadProgress(): Progress {
 class App {
   scene: Scene = 'menu';
   mode: Mode = 'local';
+  localElement: Element = 'fire';
   sim: Sim | null = null;
   levelIndex = 0;
   net: NetClient | null = null;
@@ -164,6 +165,11 @@ class App {
       restart: () => this.restartLevel(),
       nextLevel: () => this.advanceLevel(Math.min(this.levelIndex + 1, LEVELS.length - 1)),
       retry: () => this.restartLevel(),
+      setElement: (element: Element) => {
+        this.localElement = element;
+        this.renderOnlineScreen();
+      },
+      watchRoom: (code: string) => this.watchRoom(code),
       copy: (text: string) => {
         const clipboard = navigator.clipboard;
         if (clipboard) void clipboard.writeText(text).catch(() => undefined);
@@ -237,12 +243,20 @@ class App {
   private inputs(): [number, number] {
     const touchFire = this.touch?.bits('fire') ?? 0;
     const touchWater = this.touch?.bits('water') ?? 0;
-    if (this.mode === 'local') {
+    if (this.mode === 'local' || this.mode === 'spectate') {
       return [this.readInput(FIRE_KEYS) | touchFire, this.readInput(WATER_KEYS) | touchWater];
     }
     const localKeys = this.readInput(FIRE_KEYS) | this.readInput(WATER_KEYS);
-    if (this.mode === 'host') return [localKeys | touchFire, this.remoteInput];
-    return [this.remoteInput, localKeys | touchWater];
+    const solo = this.touch?.bits(this.localElement) ?? 0;
+    const out: [number, number] = [0, 0];
+    const index = this.localElement === 'fire' ? 0 : 1;
+    out[index] = localKeys | solo;
+    out[index === 0 ? 1 : 0] = this.remoteInput;
+    return out;
+  }
+
+  private localIndex(): 0 | 1 {
+    return this.localElement === 'fire' ? 0 : 1;
   }
 
   private syncTouch(): void {
@@ -250,11 +264,16 @@ class App {
       this.touch?.setVisible(false);
       return;
     }
-    const pads: PadId[] = this.mode === 'local' ? ['fire', 'water'] : this.mode === 'host' ? ['fire'] : ['water'];
-    const key = pads.join(',');
+    if (this.mode === 'spectate') {
+      this.touch?.setVisible(false);
+      return;
+    }
+    const solo = this.mode !== 'local';
+    const pads: PadId[] = solo ? [this.localElement] : ['fire', 'water'];
+    const key = `${pads.join(',')}|${solo}`;
     if (!this.touch || this.touchKey !== key) {
       this.touch?.destroy();
-      this.touch = mountTouch(pads, { fire: '火人', water: '水人' });
+      this.touch = mountTouch(pads, { fire: '火人', water: '水人' }, solo);
       this.touchKey = key;
     }
     this.touch.setVisible(true);
@@ -301,7 +320,7 @@ class App {
     this.lastFrame = now;
     this.syncTouch();
     if (this.sim) {
-      if (this.scene === 'game' && !this.netPaused()) this.stepSim(dt);
+      if (this.scene === 'game' && this.mode !== 'spectate' && !this.netPaused()) this.stepSim(dt);
       this.render(dt);
       if (this.hintTimer > 0) this.hintTimer = Math.max(0, this.hintTimer - dt);
       this.checkComplete(dt);
@@ -310,7 +329,7 @@ class App {
   }
 
   private netPaused(): boolean {
-    return this.mode !== 'local' && !this.remotePeerJoined;
+    return (this.mode === 'host' || this.mode === 'guest') && !this.remotePeerJoined;
   }
 
   private stepSim(dt: number): void {
@@ -382,11 +401,22 @@ class App {
   private render(dt: number): void {
     const sim = this.sim;
     if (!sim) return;
-    const connected = this.mode === 'guest' || this.remotePeerJoined;
+    const connected = this.mode === 'spectate' || this.mode === 'guest' || this.remotePeerJoined;
+    const rtt = this.net?.rtt;
+    const label =
+      this.mode === 'spectate'
+        ? '观战中'
+        : connected
+          ? rtt && rtt > 0
+            ? `已连接 ${Math.round(rtt)}ms`
+            : '已连接'
+          : this.waiting
+            ? '等待同伴'
+            : '未连接';
     const hud: HudInfo = {
       hint: sim.level.hint,
-      mode: this.mode,
-      connection: this.mode === 'local' ? '' : connected ? '已连接' : this.waiting ? '等待同伴' : '未连接',
+      mode: this.mode === 'spectate' ? 'guest' : this.mode,
+      connection: this.mode === 'local' ? '' : label,
       connectionState: this.mode === 'local' ? 'off' : connected ? 'on' : 'wait',
       waiting: this.mode === 'host' && !this.remotePeerJoined,
       hintTimer: this.hintTimer,
@@ -396,6 +426,7 @@ class App {
   }
 
   private checkComplete(dt: number): void {
+    if (this.mode === 'spectate') return;
     const sim = this.sim;
     if (!sim || this.scene !== 'game' || this.resultShown) return;
     if (sim.status !== 'complete') {
@@ -446,25 +477,57 @@ class App {
   }
 
   private renderOnlineScreen(): void {
-    renderOnline(overlay, this.handlers, this.roomCode, this.onlineStatus, this.waiting, this.onlineError);
+    renderOnline(
+      overlay,
+      this.handlers,
+      this.roomCode,
+      this.onlineStatus,
+      this.waiting,
+      this.onlineError,
+      this.localElement,
+    );
   }
 
   private makeNet(): NetClient {
     const net = new NetClient({
-      onRoom: (code) => {
+      onRoom: (code, level, element) => {
         this.roomCode = code;
-        this.net?.setResume('host', code);
+        this.localElement = element;
+        this.net?.setResume('host', code, this.net.token);
         this.waiting = true;
         this.onlineStatus = '房间已创建，等朋友输入这个码';
+        this.levelIndex = Math.max(0, level - 1);
         this.renderOnlineScreen();
       },
-      onJoined: (code, level) => {
+      onJoined: (code, level, hostElement, element) => {
         this.remotePeerJoined = true;
         this.mode = 'guest';
         this.roomCode = code;
-        this.net?.setResume('guest', code);
+        this.localElement = element;
+        void hostElement;
+        this.net?.setResume('guest', code, this.net.token);
         if (this.scene === 'game' && this.levelIndex === Math.max(0, level - 1)) return;
         this.loadLevel(Math.max(0, level - 1));
+      },
+      onWatching: (code, level) => {
+        this.mode = 'spectate';
+        this.roomCode = code;
+        this.remotePeerJoined = true;
+        this.loadLevel(Math.max(0, level - 1));
+      },
+      onResumed: (role, level, hostElement, element) => {
+        this.remotePeerJoined = true;
+        this.waiting = false;
+        if (role === 'guest') this.localElement = element;
+        else this.localElement = hostElement;
+        this.net?.setResume(role, this.roomCode ?? '', this.net.token);
+        if (this.scene !== 'game') this.loadLevel(Math.max(0, level - 1));
+      },
+      onPeerPaused: () => {
+        if (this.mode === 'guest') {
+          this.remotePeerJoined = false;
+          this.onlineStatus = '房主暂时断开，正在等他回来…';
+        }
       },
       onPeer: (joined) => {
         this.remotePeerJoined = joined;
@@ -490,16 +553,19 @@ class App {
         const sim = this.sim;
         if (!sim) return;
         this.remoteInput = hostInput;
-        const predicted = { ...sim.players[1] };
+        const index = this.localIndex();
+        const predicted = this.mode === 'spectate' ? null : { ...sim.players[index] };
         sim.applyState(state);
-        const me = sim.players[1];
-        const dx = predicted.x - me.x;
-        const dy = predicted.y - me.y;
-        if (predicted.alive && me.alive && Math.abs(dx) < 46 && Math.abs(dy) < 70) {
-          me.x += dx * 0.55;
-          me.y += dy * 0.55;
-          me.vx = predicted.vx;
-          me.vy = predicted.vy;
+        const me = sim.players[index];
+        if (predicted && predicted.alive && me.alive) {
+          const dx = predicted.x - me.x;
+          const dy = predicted.y - me.y;
+          if (Math.abs(dx) < 46 && Math.abs(dy) < 70) {
+            me.x += dx * 0.55;
+            me.y += dy * 0.55;
+            me.vx = predicted.vx;
+            me.vy = predicted.vy;
+          }
         }
         this.remotePeerJoined = true;
         this.waiting = false;
@@ -549,7 +615,7 @@ class App {
     const net = this.makeNet();
     net
       .connect()
-      .then(() => net.host(this.levelIndex + 1))
+      .then(() => net.host(this.levelIndex + 1, this.localElement))
       .catch((error: Error) => {
         this.onlineError = error.message;
         this.onlineStatus = '';
@@ -569,6 +635,24 @@ class App {
     net
       .connect()
       .then(() => net.join(code, this.levelIndex + 1))
+      .catch((error: Error) => {
+        this.onlineError = error.message;
+        this.onlineStatus = '';
+        this.renderOnlineScreen();
+      });
+  }
+
+  private watchRoom(code: string): void {
+    sfx.unlock();
+    sfx.click();
+    this.leaveNet();
+    this.onlineError = null;
+    this.onlineStatus = '正在接入观战…';
+    this.renderOnlineScreen();
+    const net = this.makeNet();
+    net
+      .connect()
+      .then(() => net.watch(code))
       .catch((error: Error) => {
         this.onlineError = error.message;
         this.onlineStatus = '';

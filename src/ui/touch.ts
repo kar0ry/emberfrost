@@ -36,8 +36,8 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string): H
   return node;
 }
 
-export function mountTouch(pads: PadId[], labels: Record<PadId, string>): TouchControls {
-  const layer = el('div', 'touch-layer');
+export function mountTouch(pads: PadId[], labels: Record<PadId, string>, solo = false): TouchControls {
+  const layer = el('div', solo ? 'touch-layer touch-solo' : 'touch-layer');
   const runtimes = new Map<PadId, PadRuntime>();
 
   for (const pad of pads) {

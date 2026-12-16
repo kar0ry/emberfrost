@@ -1,13 +1,16 @@
 import type { SimEvent, SimState } from '../sim/sim';
-import { socketUrl, type ServerMessage } from './protocol';
+import { socketUrl, type Element, type ServerMessage } from './protocol';
 
 export type NetRole = 'host' | 'guest';
 
 export interface NetHandlers {
   onOpen?: () => void;
-  onRoom?: (code: string) => void;
-  onJoined?: (code: string, level: number) => void;
+  onRoom?: (code: string, level: number, element: Element) => void;
+  onJoined?: (code: string, level: number, hostElement: Element, element: Element) => void;
+  onWatching?: (code: string, level: number) => void;
+  onResumed?: (role: 'host' | 'guest', level: number, hostElement: Element, element: Element) => void;
   onPeer?: (joined: boolean) => void;
+  onPeerPaused?: () => void;
   onPeerLeft?: () => void;
   onState?: (state: SimState, hostInput: number, events: SimEvent[]) => void;
   onInput?: (input: number) => void;
@@ -24,7 +27,11 @@ export class NetClient {
   role: NetRole | null = null;
   code: string | null = null;
   connected = false;
-  private resume: { role: NetRole; code: string } | null = null;
+  private resume: { role: NetRole; code: string; token: string } | null = null;
+  token: string | null = null;
+  rtt: number | null = null;
+  watching = false;
+  private pingTimer: ReturnType<typeof setInterval> | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectAttempts = 0;
   private closedByUser = false;
@@ -63,6 +70,7 @@ export class NetClient {
         for (const message of this.queue) ws.send(message);
         this.queue = [];
         this.handlers.onOpen?.();
+        this.startPing();
         resolve();
       };
       ws.onerror = () => {
@@ -84,13 +92,23 @@ export class NetClient {
     });
   }
 
-  setResume(role: NetRole, code: string): void {
-    this.resume = { role, code };
+  setResume(role: NetRole, code: string, token: string | null): void {
+    if (!token) return;
+    this.resume = { role, code, token };
     this.reconnectAttempts = 0;
   }
 
+  private startPing(): void {
+    if (this.pingTimer) clearInterval(this.pingTimer);
+    const tick = () => {
+      if (this.ws && this.ws.readyState === WebSocket.OPEN) this.send({ t: 'ping', ts: Date.now() });
+    };
+    this.pingTimer = setInterval(tick, 3000);
+    tick();
+  }
+
   private scheduleReconnect(): void {
-    if (this.closedByUser || !this.resume || this.resume.role !== 'guest') return;
+    if (this.closedByUser || !this.resume) return;
     if (this.reconnectAttempts >= 5) return;
     const delay = Math.min(8000, 600 * 2 ** this.reconnectAttempts);
     this.reconnectAttempts += 1;
@@ -100,7 +118,7 @@ export class NetClient {
       const config = this.resume;
       if (!config || this.closedByUser) return;
       this.connect()
-        .then(() => this.join(config.code, 1))
+        .then(() => this.send({ t: 'resume', code: config.code, token: config.token }))
         .catch(() => this.scheduleReconnect());
     }, delay);
   }
@@ -116,13 +134,32 @@ export class NetClient {
       case 'room':
         this.role = 'host';
         this.code = msg.code;
-        this.handlers.onRoom?.(msg.code);
+        this.token = msg.token;
+        this.handlers.onRoom?.(msg.code, msg.level, msg.hostElement);
         break;
       case 'joined':
         this.role = 'guest';
         this.code = msg.code;
+        this.token = msg.token;
         this.reconnectAttempts = 0;
-        this.handlers.onJoined?.(msg.code, msg.level);
+        this.handlers.onJoined?.(msg.code, msg.level, msg.hostElement, msg.element);
+        break;
+      case 'watching':
+        this.code = msg.code;
+        this.watching = true;
+        this.handlers.onWatching?.(msg.code, msg.level);
+        break;
+      case 'resumed':
+        this.role = msg.role;
+        this.code = msg.code;
+        this.reconnectAttempts = 0;
+        this.handlers.onResumed?.(msg.role, msg.level, msg.hostElement, msg.element ?? msg.hostElement);
+        break;
+      case 'peerPaused':
+        this.handlers.onPeerPaused?.();
+        break;
+      case 'pong':
+        if (typeof msg.ts === 'number' && msg.ts > 0) this.rtt = Math.max(0, Date.now() - msg.ts);
         break;
       case 'peer':
         this.handlers.onPeer?.(msg.joined);
@@ -156,8 +193,12 @@ export class NetClient {
     else if (this.queue.length < 20) this.queue.push(text);
   }
 
-  host(level: number): void {
-    this.send({ t: 'host', level });
+  host(level: number, element: Element = 'fire'): void {
+    this.send({ t: 'host', level, element });
+  }
+
+  watch(code: string): void {
+    this.send({ t: 'watch', code });
   }
 
   join(code: string, level: number): void {
@@ -182,6 +223,10 @@ export class NetClient {
 
   close(): void {
     this.closedByUser = true;
+    if (this.pingTimer) {
+      clearInterval(this.pingTimer);
+      this.pingTimer = null;
+    }
     this.resume = null;
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);

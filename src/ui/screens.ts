@@ -1,4 +1,5 @@
 import { LEVELS } from '../sim/levels';
+import type { Element } from '../net/protocol';
 
 export interface Progress {
   best: Record<string, { time: number; stars: number }>;
@@ -20,6 +21,8 @@ export interface Handlers {
   nextLevel: () => void;
   retry: () => void;
   copy: (text: string) => void;
+  setElement: (element: Element) => void;
+  watchRoom: (code: string) => void;
 }
 
 export function starsFor(time: number, times: [number, number, number]): number {
@@ -131,7 +134,15 @@ export function renderLevels(root: HTMLElement, progress: Progress, h: Handlers)
   root.appendChild(box);
 }
 
-export function renderOnline(root: HTMLElement, h: Handlers, code: string | null, status: string, waiting: boolean, error: string | null): void {
+export function renderOnline(
+  root: HTMLElement,
+  h: Handlers,
+  code: string | null,
+  status: string,
+  waiting: boolean,
+  error: string | null,
+  element: Element,
+): void {
   root.replaceChildren();
   const box = screenEl();
   box.appendChild(node('h2', undefined, '联机协作'));
@@ -139,11 +150,22 @@ export function renderOnline(root: HTMLElement, h: Handlers, code: string | null
     node('p', 'lead', '一台开房、一台输入房间码。房主控制火人，加入者控制水人。同一房间码在同一时间只有两个人。'),
   );
 
+  const roleRow = node('div', 'row compact');
+  const firePick = node('button', element === 'fire' ? 'fire' : 'ghost');
+  firePick.textContent = '我控火人';
+  firePick.addEventListener('click', () => h.setElement('fire'));
+  const waterPick = node('button', element === 'water' ? 'fire' : 'ghost');
+  waterPick.textContent = '我控水人';
+  waterPick.addEventListener('click', () => h.setElement('water'));
+  roleRow.appendChild(firePick);
+  roleRow.appendChild(waterPick);
+  box.appendChild(roleRow);
+
   if (!code) {
     const row = node('div', 'row');
     const create = node('button');
     create.appendChild(node('span', 'title', '创建房间'));
-    create.appendChild(node('span', 'desc', '生成 4 位房间码，等朋友加入'));
+    create.appendChild(node('span', 'desc', `房主控${element === 'fire' ? '火人' : '水人'}，生成 4 位房间码`));
     create.addEventListener('click', h.createRoom);
     row.appendChild(create);
     box.appendChild(row);
@@ -156,7 +178,7 @@ export function renderOnline(root: HTMLElement, h: Handlers, code: string | null
     input.spellcheck = false;
     const join = node('button');
     join.appendChild(node('span', 'title', '加入房间'));
-    join.appendChild(node('span', 'desc', '输入朋友给你的 4 位码'));
+    join.appendChild(node('span', 'desc', '你控另一个角色'));
     const doJoin = () => {
       const value = input.value.trim().toUpperCase();
       if (value.length === 4) h.joinRoom(value);
@@ -168,8 +190,23 @@ export function renderOnline(root: HTMLElement, h: Handlers, code: string | null
     joinRow.appendChild(input);
     joinRow.appendChild(join);
     box.appendChild(joinRow);
+
+    const watchRow = node('div', 'row');
+    const watch = node('button', 'ghost');
+    watch.appendChild(node('span', 'title', '只看不玩（观战）'));
+    watch.appendChild(node('span', 'desc', '用同一个房间码旁观，不占用玩家位'));
+    const doWatch = () => {
+      const value = input.value.trim().toUpperCase();
+      if (value.length === 4) h.watchRoom(value);
+    };
+    watch.addEventListener('click', doWatch);
+    watchRow.appendChild(watch);
+    box.appendChild(watchRow);
   } else {
     box.appendChild(node('div', 'code', code));
+    box.appendChild(
+      node('div', 'status', `你控${element === 'fire' ? '火人' : '水人'}（房间里的另一个角色由对方控制）`),
+    );
     const row = node('div', 'row compact');
     const copy = node('button', 'ghost');
     copy.textContent = '复制房间码';

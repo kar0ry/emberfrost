@@ -21,6 +21,7 @@ interface AppLike {
   progress: { best: Record<string, { time: number; stars: number }> };
   touchEnabled: boolean;
   remotePeerJoined: boolean;
+  localElement: 'fire' | 'water';
   touch: {
     bits: (pad: 'fire' | 'water') => number;
     setStick: (pad: 'fire' | 'water', dx: number, dy: number) => void;
@@ -124,6 +125,7 @@ export function runClientTests(): void {
   domApi.fireWindow('keyup', { type: 'keyup', code: 'ArrowRight' });
 
   a.mode = 'guest';
+  a.localElement = 'water';
   stepFrames(2);
   const guestStartX = a.sim?.players[1].x ?? 0;
   domApi.fireWindow('keydown', { type: 'keydown', code: 'KeyD' });
