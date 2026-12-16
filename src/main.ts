@@ -7,6 +7,9 @@ import { INPUT_JUMP, INPUT_LEFT, INPUT_RIGHT, MAX_STEPS_PER_FRAME, SUBSTEP } fro
 import { parseLevel } from './sim/level';
 import { LEVELS } from './sim/levels';
 import { Sim, type SimEvent } from './sim/sim';
+import { mountChatBar, type ChatBarHandle } from './ui/chatbar';
+import { mountDanmaku, type DanmakuHandle } from './ui/danmaku';
+import { enterLandscape } from './ui/orientation';
 import { mountTouch, prefersTouch, type PadId, type TouchControls } from './ui/touch';
 import {
   bestFor,
@@ -32,6 +35,7 @@ type Mode = 'local' | 'host' | 'guest' | 'spectate';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const overlay = document.getElementById('overlay') as HTMLElement;
+const stage = (document.getElementById('stage') ?? document.body) as HTMLElement;
 const renderer = new Renderer(canvas);
 const sfx = new Sfx();
 
@@ -64,6 +68,8 @@ class App {
   progress: Progress = loadProgress();
   hintTimer = 0;
   touch: TouchControls | null = null;
+  danmaku: DanmakuHandle | null = null;
+  chatBar: ChatBarHandle | null = null;
   private wakeLock: { release: () => Promise<void> } | null = null;
   touchEnabled = prefersTouch();
   private touchKey = '';
@@ -99,6 +105,10 @@ class App {
         void this.acquireWakeLock();
       }
       this.accumulator = 0;
+    });
+    this.danmaku = mountDanmaku(stage);
+    this.chatBar = mountChatBar(stage, (text) => {
+      if (this.net?.connected) this.net.sendChat(text);
     });
     this.showMenu();
     void renderer.preloadArt();
@@ -216,6 +226,8 @@ class App {
   }
 
   private onKeyDown(event: KeyboardEvent): void {
+    const target = event.target as HTMLElement | null;
+    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
     if (event.code.startsWith('Arrow') || event.code === 'Space') event.preventDefault();
     this.keys.add(event.code);
     if (event.repeat) return;
@@ -279,6 +291,12 @@ class App {
     this.touch.setVisible(true);
   }
 
+  private syncChat(): void {
+    const online = this.mode === 'host' || this.mode === 'guest' || this.mode === 'spectate';
+    this.danmaku?.setVisible(this.scene === 'game' && online);
+    this.chatBar?.setVisible(this.scene === 'game' && this.mode === 'spectate');
+  }
+
   loadLevel(index: number): void {
     const clamped = Math.max(0, Math.min(index, LEVELS.length - 1));
     this.levelIndex = clamped;
@@ -292,6 +310,7 @@ class App {
     this.waiting = this.mode === 'host' && !this.remotePeerJoined;
     this.scene = 'game';
     this.touch?.reset();
+    enterLandscape(stage);
     void this.acquireWakeLock();
     clearOverlay(overlay);
   }
@@ -319,6 +338,7 @@ class App {
     const dt = Math.min(0.1, Math.max(0, (now - this.lastFrame) / 1000));
     this.lastFrame = now;
     this.syncTouch();
+    this.syncChat();
     if (this.sim) {
       if (this.scene === 'game' && this.mode !== 'spectate' && !this.netPaused()) this.stepSim(dt);
       this.render(dt);
@@ -574,6 +594,9 @@ class App {
           clearOverlay(overlay);
         }
       },
+      onChat: (text, color) => {
+        this.danmaku?.push(text, color);
+      },
       onInput: (input) => {
         this.remoteInput = input;
       },
@@ -678,4 +701,4 @@ class App {
 }
 
 const app = new App();
-(window as unknown as { __ember?: unknown }).__ember = { app, LEVELS, renderer, mountTouch };
+(window as unknown as { __ember?: unknown }).__ember = { app, LEVELS, renderer, mountTouch, stage };

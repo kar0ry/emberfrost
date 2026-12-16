@@ -1,5 +1,5 @@
 import type { SimEvent, SimState } from '../sim/sim';
-import { socketUrl, type Element, type ServerMessage } from './protocol';
+import { CHAT_MAX, socketUrl, type Element, type ServerMessage } from './protocol';
 
 export type NetRole = 'host' | 'guest';
 
@@ -14,6 +14,7 @@ export interface NetHandlers {
   onPeerLeft?: () => void;
   onState?: (state: SimState, hostInput: number, events: SimEvent[]) => void;
   onInput?: (input: number) => void;
+  onChat?: (text: string, color: number) => void;
   onRestart?: () => void;
   onLevel?: (level: number) => void;
   onError?: (code: string) => void;
@@ -173,6 +174,9 @@ export class NetClient {
       case 'input':
         this.handlers.onInput?.(msg.i);
         break;
+      case 'chat':
+        this.handlers.onChat?.(String(msg.m ?? ''), Number(msg.c ?? 0) || 0);
+        break;
       case 'restart':
         this.handlers.onRestart?.();
         break;
@@ -211,6 +215,12 @@ export class NetClient {
 
   sendState(state: SimState, hostInput: number, events: SimEvent[]): void {
     this.send({ t: 'state', s: state, i: hostInput, e: events });
+  }
+
+  sendChat(text: string): void {
+    const body = text.trim().slice(0, CHAT_MAX);
+    if (!body) return;
+    this.send({ t: 'chat', m: body });
   }
 
   sendRestart(): void {

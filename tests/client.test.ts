@@ -191,6 +191,18 @@ export function runClientTests(): void {
 
   for (let i = 0; i < 40; i++) stepFrames(5);
   check('idle frames stay stable', a.scene === 'menu', a.scene);
+  const danmaku = findByClass(domApi.body, 'danmaku-layer');
+  check('the danmaku layer mounts inside the stage', danmaku.length === 1, String(danmaku.length));
+  check(
+    'the danmaku layer stays hidden outside online play',
+    danmaku.every((layer) => layer.className.includes('hidden') || layer.classList.contains('hidden')),
+  );
+  const chatBar = findByClass(domApi.body, 'chatbar');
+  check('the spectator chat bar exists', chatBar.length === 1, String(chatBar.length));
+  check(
+    'the chat bar stays hidden off the spectator view',
+    chatBar.every((bar) => bar.className.includes('hidden') || bar.classList.contains('hidden')),
+  );
   const layers = findByClass(domApi.body, 'touch-layer');
   check('touch layer exists', layers.length > 0, String(layers.length));
   check('touch layer hides outside the game', layers.every((layer) => layer.classList.contains('hidden')));

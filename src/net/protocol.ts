@@ -84,6 +84,14 @@ export interface PingMsg {
   ts?: number;
 }
 
+export interface ChatMsg {
+  t: 'chat';
+  m: string;
+  c: number;
+}
+
+export const CHAT_MAX = 60;
+
 export interface PongMsg {
   t: 'pong';
   ts: number;
@@ -103,6 +111,7 @@ export type ServerMessage =
   | ErrorMsg
   | RestartMsg
   | LevelMsg
+  | ChatMsg
   | PingMsg
   | PongMsg;
 
@@ -114,6 +123,7 @@ export const ERROR_TEXT: Record<string, string> = {
   not_in_room: '你还没有加入房间',
   unknown_type: '未知消息',
   too_many_watchers: '这个房间的观战位满了',
+  chat_empty: '弹幕不能是空的',
 };
 
 export function socketUrl(): string {

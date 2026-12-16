@@ -58,6 +58,7 @@ canvas#game {
 #overlay {
   position: absolute;
   inset: 0;
+  z-index: 8;
   display: grid;
   place-items: center;
   padding: clamp(8px, 2vw, 28px);
@@ -568,6 +569,109 @@ kbd {
 
 #rotate {
   display: none;
+}
+
+.danmaku-layer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 152px;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.danmaku-layer.hidden,
+.chatbar.hidden {
+  display: none;
+}
+
+.danmaku {
+  position: absolute;
+  left: 100%;
+  white-space: nowrap;
+  font-size: clamp(12px, 1.5vw, 17px);
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.92), 0 0 14px rgba(0, 0, 0, 0.75);
+  animation-name: ember-danmaku;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+@keyframes ember-danmaku {
+  from {
+    left: 100%;
+  }
+  to {
+    left: -100%;
+  }
+}
+
+.dm-c0 {
+  color: #e8eefc;
+}
+
+.dm-c1 {
+  color: var(--fire-soft);
+}
+
+.dm-c2 {
+  color: var(--water-soft);
+}
+
+.dm-c3 {
+  color: var(--gold);
+}
+
+.dm-c4 {
+  color: #b6ff86;
+}
+
+.chatbar {
+  position: absolute;
+  left: 50%;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: min(420px, 86%);
+  padding: 5px 5px 5px 12px;
+  border-radius: 999px;
+  background: rgba(9, 12, 24, 0.78);
+  border: 1px solid var(--panel-line);
+  backdrop-filter: blur(10px);
+  z-index: 12;
+}
+
+.chat-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  padding: 6px 0;
+}
+
+.chat-input::placeholder {
+  color: var(--muted);
+}
+
+.chat-send {
+  flex: none;
+  border: none;
+  border-radius: 999px;
+  padding: 8px 16px;
+  background: linear-gradient(120deg, var(--fire), var(--water));
+  color: #06070c;
+  font-weight: 700;
+  font-size: 13px;
+  cursor: pointer;
 }
 
 @media (orientation: portrait) and (pointer: coarse) {

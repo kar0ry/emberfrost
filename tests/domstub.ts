@@ -244,12 +244,19 @@ export function installDom(): void {
   game.setAttribute('id', 'game');
   const overlay = new StubElement('div');
   overlay.setAttribute('id', 'overlay');
+  const stage = new StubElement('div');
+  stage.setAttribute('id', 'stage');
   registry.set('game', game);
   registry.set('overlay', overlay);
+  registry.set('stage', stage);
 
   const body = new StubElement('body');
-  body.appendChild(game);
-  body.appendChild(overlay);
+  const app = new StubElement('div');
+  app.setAttribute('id', 'app');
+  app.appendChild(stage);
+  stage.appendChild(game);
+  stage.appendChild(overlay);
+  body.appendChild(app);
 
   const documentStub = {
     body,

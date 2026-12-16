@@ -185,6 +185,39 @@ try {
   const mirrored = await watcher.next();
   check('spectators receive the same snapshots', mirrored.t === 'state' && mirrored.s.time === 42, JSON.stringify(mirrored).slice(0, 80));
 
+  watcher.send({ t: 'chat', m: '  这波稳了  ' });
+  const watcherEcho = await watcher.next();
+  check(
+    'spectator danmaku comes back to the sender',
+    watcherEcho.t === 'chat' && watcherEcho.m === '这波稳了',
+    JSON.stringify(watcherEcho),
+  );
+  check(
+    'danmaku carries a colour index',
+    typeof watcherEcho.c === 'number' && watcherEcho.c >= 0 && watcherEcho.c < 5,
+    JSON.stringify(watcherEcho),
+  );
+  const hostChat = await host.next();
+  check('players see the spectator danmaku', hostChat.t === 'chat' && hostChat.m === '这波稳了', JSON.stringify(hostChat));
+
+  watcher.send({ t: 'chat', m: 'x'.repeat(200) });
+  const longChat = await watcher.next();
+  check('long danmaku is clamped', longChat.t === 'chat' && longChat.m.length === 60, String(longChat.m?.length));
+  await host.next();
+
+  watcher.send({ t: 'chat', m: '   \n  ' });
+  await wait(150);
+  check('blank danmaku is dropped', watcher.drain().every((msg) => msg.t !== 'chat'));
+
+  await wait(1100);
+  watcher.drain();
+  host.drain();
+  for (let i = 0; i < 8; i++) watcher.send({ t: 'chat', m: `刷屏${i}` });
+  await wait(250);
+  const flood = watcher.drain().filter((msg) => msg.t === 'chat');
+  check('chat is rate limited', flood.length > 0 && flood.length < 8, String(flood.length));
+  host.drain();
+
   host.send({ t: 'ping', ts: 123456 });
   const pong = await host.next();
   check('ping is echoed so the client can measure rtt', pong.t === 'pong' && pong.ts === 123456, JSON.stringify(pong));

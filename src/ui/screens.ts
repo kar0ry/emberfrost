@@ -194,7 +194,9 @@ export function renderOnline(
     const watchRow = node('div', 'row');
     const watch = node('button', 'ghost');
     watch.appendChild(node('span', 'title', '只看不玩（观战）'));
-    watch.appendChild(node('span', 'desc', '用同一个房间码旁观，不占用玩家位'));
+    watch.appendChild(
+      node('span', 'desc', '用同一个房间码旁观，不占用玩家位；观战时可以在画面底部发弹幕'),
+    );
     const doWatch = () => {
       const value = input.value.trim().toUpperCase();
       if (value.length === 4) h.watchRoom(value);
@@ -256,7 +258,7 @@ export function renderHelp(root: HTMLElement, h: Handlers): void {
     node(
       'div',
       'hint',
-      '火人可以走进岩浆，水人可以走进水池，反过来会死；绿色酸液两个人都会死。方形拉杆，踩一下切换开关；圆形是按钮，必须持续压住。两人都站进自己颜色的门里才算过关。',
+      '火人可以走进岩浆，水人可以走进水池，反过来会死；绿色酸液两个人都会死。宝石是分色的：橙红只有火人能捡，淡蓝只有水人能捡。方形拉杆，踩一下切换开关；圆形是按钮，必须持续压住。两人都站进自己颜色的门里才算过关。',
     ),
   );
   const extra = node('div', 'hint');
@@ -264,7 +266,7 @@ export function renderHelp(root: HTMLElement, h: Handlers): void {
   box.appendChild(extra);
   const touch = node('div', 'hint');
   touch.textContent =
-    '手机/平板：屏幕左下是摇杆（火人），右下是摇杆加跳跃键（水人）。摇杆推到斜上方等于"边跑边跳"。联机时只显示你自己那个角色的摇杆。';
+    '手机/平板：屏幕左下是摇杆（火人），右下是摇杆加跳跃键（水人）。摇杆推到斜上方等于"边跑边跳"。联机时只显示你自己那个角色的摇杆。游戏默认横屏，进入时会自动申请全屏并锁定横向；浏览器不支持就直接把手机横过来。';
   box.appendChild(touch);
   const row = node('div', 'row compact');
   const back = node('button', 'ghost');

@@ -16,6 +16,9 @@ const MAX_MSG_BYTES = Number(process.env.MAX_MSG_BYTES ?? 16 * 1024);
 const MAX_CONN_PER_IP = Number(process.env.MAX_CONN_PER_IP ?? 8);
 const STATE_PER_SEC = 40;
 const INPUT_PER_SEC = 60;
+const CHAT_PER_SEC = 4;
+const CHAT_MAX = 60;
+const CHAT_COLORS = 5;
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -38,6 +41,8 @@ interface Client {
   windowStart: number;
   windowCount: number;
   windowLimit: number;
+  chatStart: number;
+  chatCount: number;
 }
 
 interface Room {
@@ -65,6 +70,23 @@ function log(...args: unknown[]) {
 
 function randomToken(): string {
   return Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 10);
+}
+
+function sanitizeChat(value: unknown): string {
+  const raw = typeof value === 'string' ? value : '';
+  const flat = raw.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!flat) return '';
+  return flat.length > CHAT_MAX ? `${flat.slice(0, CHAT_MAX - 1)}\u2026` : flat;
+}
+
+function chatOk(client: Client): boolean {
+  const now = Date.now();
+  if (now - client.chatStart >= 1000) {
+    client.chatStart = now;
+    client.chatCount = 0;
+  }
+  client.chatCount += 1;
+  return client.chatCount <= CHAT_PER_SEC;
 }
 
 function otherElement(element: Element): Element {
@@ -358,6 +380,14 @@ function handleMessage(client: Client, raw: string): void {
     relay(room.host, { t: 'input', i: msg.i });
     return;
   }
+  if (type === 'chat') {
+    if (!chatOk(client)) return;
+    const text = sanitizeChat(msg.m);
+    if (!text) return;
+    const payload = { t: 'chat', m: text, c: client.id % CHAT_COLORS };
+    for (const target of [room.host, room.guest, ...room.watchers]) relay(target, payload);
+    return;
+  }
   if (type === 'restart' || type === 'level' || type === 'ready') {
     if (client.role !== 'host') return;
     if (type === 'level') room.level = Number(msg.n ?? room.level);
@@ -407,6 +437,8 @@ function onUpgrade(req: IncomingMessage, socket: Socket): void {
     windowStart: Date.now(),
     windowCount: 0,
     windowLimit: STATE_PER_SEC,
+    chatStart: Date.now(),
+    chatCount: 0,
   };
   clients.add(client);
   ipCounts.set(ip, count + 1);
