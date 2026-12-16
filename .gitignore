@@ -1,0 +1,9 @@
+node_modules/
+dist/
+dist-server/
+.tmp/
+.pw-browsers/
+*.log
+.DS_Store
+.env
+.env.*
