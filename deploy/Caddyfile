@@ -1,0 +1,33 @@
+{
+	admin off
+	email you@example.com
+}
+
+# 把 game.example.com 换成你自己的域名。
+# CF 代理开启时，Caddy 无法做 HTTP-01 校验，这里用 Cloudflare Origin Certificate：
+#   /etc/caddy/origin.pem 与 /etc/caddy/origin-key.pem 从 Cloudflare 面板下载（15 年有效期）。
+game.example.com {
+	tls /etc/caddy/origin.pem /etc/caddy/origin-key.pem
+
+	encode zstd gzip
+
+	header {
+		-Server
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+	}
+
+	# WebSocket 升级由 reverse_proxy 自动透传，不需要额外配置。
+	reverse_proxy 127.0.0.1:8787 {
+		header_up X-Real-IP {remote_host}
+		flush_interval -1
+	}
+
+	log {
+		output file /var/log/caddy/emberfrost.log {
+			roll_size 10MiB
+			roll_keep 3
+		}
+	}
+}
