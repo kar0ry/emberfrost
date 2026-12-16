@@ -63,6 +63,7 @@ class App {
   progress: Progress = loadProgress();
   hintTimer = 0;
   touch: TouchControls | null = null;
+  private wakeLock: { release: () => Promise<void> } | null = null;
   touchEnabled = prefersTouch();
   private touchKey = '';
   private handlers: Handlers;
@@ -90,7 +91,12 @@ class App {
       { passive: true } as AddEventListenerOptions,
     );
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) this.keys.clear();
+      if (document.hidden) {
+        this.keys.clear();
+        this.wakeLock = null;
+      } else if (this.scene === 'game') {
+        void this.acquireWakeLock();
+      }
       this.accumulator = 0;
     });
     this.showMenu();
@@ -167,8 +173,30 @@ class App {
     };
   }
 
+  private async acquireWakeLock(): Promise<void> {
+    const api = (navigator as unknown as { wakeLock?: { request: (type: string) => Promise<{ release: () => Promise<void> }> } }).wakeLock;
+    if (!api || this.wakeLock) return;
+    try {
+      this.wakeLock = await api.request('screen');
+    } catch {
+      this.wakeLock = null;
+    }
+  }
+
+  private async releaseWakeLock(): Promise<void> {
+    const lock = this.wakeLock;
+    this.wakeLock = null;
+    if (!lock) return;
+    try {
+      await lock.release();
+    } catch {
+      /* the browser may already have dropped it */
+    }
+  }
+
   private showMenu(): void {
     this.scene = 'menu';
+    void this.releaseWakeLock();
     this.touch?.setVisible(false);
     renderMenu(overlay, this.progress, this.handlers);
   }
@@ -212,8 +240,9 @@ class App {
     if (this.mode === 'local') {
       return [this.readInput(FIRE_KEYS) | touchFire, this.readInput(WATER_KEYS) | touchWater];
     }
-    if (this.mode === 'host') return [this.readInput(FIRE_KEYS) | touchFire, this.remoteInput];
-    return [this.remoteInput, this.readInput(WATER_KEYS) | touchWater];
+    const localKeys = this.readInput(FIRE_KEYS) | this.readInput(WATER_KEYS);
+    if (this.mode === 'host') return [localKeys | touchFire, this.remoteInput];
+    return [this.remoteInput, localKeys | touchWater];
   }
 
   private syncTouch(): void {
@@ -244,6 +273,7 @@ class App {
     this.waiting = this.mode === 'host' && !this.remotePeerJoined;
     this.scene = 'game';
     this.touch?.reset();
+    void this.acquireWakeLock();
     clearOverlay(overlay);
   }
 
@@ -271,12 +301,16 @@ class App {
     this.lastFrame = now;
     this.syncTouch();
     if (this.sim) {
-      if (this.scene === 'game' && !this.waiting) this.stepSim(dt);
+      if (this.scene === 'game' && !this.netPaused()) this.stepSim(dt);
       this.render(dt);
       if (this.hintTimer > 0) this.hintTimer = Math.max(0, this.hintTimer - dt);
       this.checkComplete(dt);
     }
     requestAnimationFrame((next) => this.frame(next));
+  }
+
+  private netPaused(): boolean {
+    return this.mode !== 'local' && !this.remotePeerJoined;
   }
 
   private stepSim(dt: number): void {
@@ -419,20 +453,26 @@ class App {
     const net = new NetClient({
       onRoom: (code) => {
         this.roomCode = code;
+        this.net?.setResume('host', code);
         this.waiting = true;
         this.onlineStatus = '房间已创建，等朋友输入这个码';
         this.renderOnlineScreen();
       },
       onJoined: (code, level) => {
+        this.remotePeerJoined = true;
         this.mode = 'guest';
         this.roomCode = code;
-        this.remotePeerJoined = true;
+        this.net?.setResume('guest', code);
+        if (this.scene === 'game' && this.levelIndex === Math.max(0, level - 1)) return;
         this.loadLevel(Math.max(0, level - 1));
       },
       onPeer: (joined) => {
         this.remotePeerJoined = joined;
         if (this.mode !== 'host') return;
-        if (joined) this.beginHostGame();
+        if (joined) {
+          if (this.scene === 'game') this.waiting = false;
+          else this.beginHostGame();
+        }
         else {
           this.waiting = true;
           this.onlineStatus = '同伴离开了，等待重新加入';
@@ -490,8 +530,7 @@ class App {
       onClose: () => {
         if (this.mode === 'local') return;
         this.remotePeerJoined = false;
-        this.waiting = true;
-        this.onlineStatus = '与服务器断开连接';
+        this.onlineStatus = '与服务器断开连接，正在重连…';
         if (this.scene === 'online') this.renderOnlineScreen();
       },
     });

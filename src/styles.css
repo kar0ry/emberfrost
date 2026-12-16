@@ -21,6 +21,7 @@ html,
 body {
   margin: 0;
   height: 100%;
+  height: 100dvh;
   background: radial-gradient(circle at 50% 0%, #16203c 0%, var(--bg) 45%, var(--bg-deep) 100%);
   color: var(--text);
   font-family: "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
@@ -554,5 +555,38 @@ kbd {
     width: 60px;
     height: 60px;
     font-size: 14px;
+  }
+}
+
+
+@supports (height: 100dvh) {
+  #stage {
+    width: min(100vw, calc(100dvh * 16 / 9));
+    height: min(56.25vw, 100dvh);
+  }
+}
+
+@media (orientation: portrait) and (pointer: coarse) {
+  #app {
+    align-items: start;
+    padding-top: max(6px, env(safe-area-inset-top));
+  }
+  #stage {
+    width: 100vw;
+    height: 56.25vw;
+    border-radius: 0;
+  }
+  .touch-pad {
+    bottom: auto;
+    top: calc(56.25vw + 18px);
+  }
+}
+
+@media (orientation: landscape) and (max-height: 420px) {
+  .touch-label {
+    display: none;
+  }
+  .touch-pad {
+    gap: 4px;
   }
 }

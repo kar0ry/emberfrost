@@ -24,6 +24,10 @@ export class NetClient {
   role: NetRole | null = null;
   code: string | null = null;
   connected = false;
+  private resume: { role: NetRole; code: string } | null = null;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private reconnectAttempts = 0;
+  private closedByUser = false;
 
   constructor(handlers: NetHandlers) {
     this.handlers = handlers;
@@ -72,11 +76,33 @@ export class NetClient {
         this.connected = false;
         this.ws = null;
         this.handlers.onClose?.();
+        this.scheduleReconnect();
       };
       ws.onmessage = (event) => {
         this.dispatch(event.data as string);
       };
     });
+  }
+
+  setResume(role: NetRole, code: string): void {
+    this.resume = { role, code };
+    this.reconnectAttempts = 0;
+  }
+
+  private scheduleReconnect(): void {
+    if (this.closedByUser || !this.resume || this.resume.role !== 'guest') return;
+    if (this.reconnectAttempts >= 5) return;
+    const delay = Math.min(8000, 600 * 2 ** this.reconnectAttempts);
+    this.reconnectAttempts += 1;
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      const config = this.resume;
+      if (!config || this.closedByUser) return;
+      this.connect()
+        .then(() => this.join(config.code, 1))
+        .catch(() => this.scheduleReconnect());
+    }, delay);
   }
 
   private dispatch(raw: string): void {
@@ -95,6 +121,7 @@ export class NetClient {
       case 'joined':
         this.role = 'guest';
         this.code = msg.code;
+        this.reconnectAttempts = 0;
         this.handlers.onJoined?.(msg.code, msg.level);
         break;
       case 'peer':
@@ -154,6 +181,12 @@ export class NetClient {
   }
 
   close(): void {
+    this.closedByUser = true;
+    this.resume = null;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
     if (this.ws) {
       try {
         this.send({ t: 'leave' });

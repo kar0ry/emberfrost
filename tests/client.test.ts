@@ -20,6 +20,7 @@ interface AppLike {
   handlers: Record<string, (...args: unknown[]) => void>;
   progress: { best: Record<string, { time: number; stars: number }> };
   touchEnabled: boolean;
+  remotePeerJoined: boolean;
   touch: {
     bits: (pad: 'fire' | 'water') => number;
     setStick: (pad: 'fire' | 'water', dx: number, dy: number) => void;
@@ -111,9 +112,33 @@ export function runClientTests(): void {
   stepFrames(40);
 
   a.mode = 'host';
+  a.remotePeerJoined = true;
   stepFrames(2);
   check('host only gets its own pad', (a.touch?.bits('water') ?? 0) === 0);
+
+  const hostStartX = a.sim?.players[0].x ?? 0;
+  domApi.fireWindow('keydown', { type: 'keydown', code: 'ArrowRight' });
+  stepFrames(30);
+  const hostEndX = a.sim?.players[0].x ?? 0;
+  check('online host can drive with arrows as well as wasd', hostEndX > hostStartX + 20, `${hostStartX.toFixed(1)} -> ${hostEndX.toFixed(1)}`);
+  domApi.fireWindow('keyup', { type: 'keyup', code: 'ArrowRight' });
+
+  a.mode = 'guest';
+  stepFrames(2);
+  const guestStartX = a.sim?.players[1].x ?? 0;
+  domApi.fireWindow('keydown', { type: 'keydown', code: 'KeyD' });
+  stepFrames(30);
+  const guestEndX = a.sim?.players[1].x ?? 0;
+  check('online guest can drive with wasd as well as arrows', guestEndX > guestStartX + 20, `${guestStartX.toFixed(1)} -> ${guestEndX.toFixed(1)}`);
+  domApi.fireWindow('keyup', { type: 'keyup', code: 'KeyD' });
+
+  a.mode = 'guest';
+  a.remotePeerJoined = false;
+  const frozenTime = a.sim?.time ?? 0;
+  stepFrames(30);
+  check('a disconnected guest stops simulating', (a.sim?.time ?? 0) === frozenTime, `${frozenTime} -> ${String(a.sim?.time)}`);
   a.mode = 'local';
+  a.remotePeerJoined = true;
   stepFrames(2);
 
   domApi.fireWindow('keydown', { type: 'keydown', code: 'Escape' });
