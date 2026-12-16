@@ -36,6 +36,32 @@ export function bestFor(progress: Progress, levelId: number): { time: number; st
   return progress.best[String(levelId)] ?? null;
 }
 
+export interface Chapter {
+  title: string;
+  subtitle: string;
+  from: number;
+  to: number;
+}
+
+export const CHAPTERS: Chapter[] = [
+  { title: '第一殿', subtitle: '元素入门', from: 1, to: 10 },
+  { title: '第二殿', subtitle: '机关联动', from: 11, to: 20 },
+  { title: '第三殿', subtitle: '极限配合', from: 21, to: 30 },
+];
+
+export function chapterOf(levelId: number): Chapter | null {
+  return CHAPTERS.find((c) => levelId >= c.from && levelId <= c.to) ?? null;
+}
+
+export function chapterProgress(progress: Progress, chapter: Chapter): number {
+  let done = 0;
+  for (const level of LEVELS) {
+    if (level.id < chapter.from || level.id > chapter.to) continue;
+    if (progress.best[String(level.id)]) done += 1;
+  }
+  return done;
+}
+
 export function unlockedCount(progress: Progress): number {
   let count = 1;
   for (const level of LEVELS) {
@@ -106,25 +132,37 @@ export function renderLevels(root: HTMLElement, progress: Progress, h: Handlers)
   const box = screenEl();
   box.appendChild(node('h2', undefined, '关卡选择'));
   const unlocked = unlockedCount(progress);
-  const grid = node('div', 'levels');
-  LEVELS.forEach((level, index) => {
-    const best = bestFor(progress, level.id);
-    const locked = level.id > unlocked;
-    const card = node('div', `level-card${locked ? ' locked' : ''}`);
-    card.appendChild(node('div', 'num', `LEVEL ${String(level.id).padStart(2, '0')}`));
-    card.appendChild(node('div', 'name', level.name));
-    const stars = node('div', 'stars');
-    const count = best?.stars ?? 0;
-    stars.innerHTML = [0, 1, 2].map((i) => `<span class="${i < count ? 'on' : ''}">\u2605</span>`).join('');
-    card.appendChild(stars);
-    if (best) {
-      const secs = best.time.toFixed(2);
-      card.appendChild(node('div', 'num', `最佳 ${secs}s`));
+  for (const chapter of CHAPTERS) {
+    const entries = LEVELS.map((level, index) => ({ level, index })).filter(
+      (entry) => entry.level.id >= chapter.from && entry.level.id <= chapter.to,
+    );
+    if (entries.length === 0) continue;
+    const head = node('div', 'chapter');
+    head.appendChild(node('span', 'chapter-title', `${chapter.title} · ${chapter.subtitle}`));
+    head.appendChild(
+      node('span', 'chapter-count', `${chapterProgress(progress, chapter)} / ${entries.length}`),
+    );
+    box.appendChild(head);
+    const grid = node('div', 'levels');
+    for (const { level, index } of entries) {
+      const best = bestFor(progress, level.id);
+      const locked = level.id > unlocked;
+      const card = node('div', `level-card${locked ? ' locked' : ''}`);
+      card.appendChild(node('div', 'num', `LEVEL ${String(level.id).padStart(2, '0')}`));
+      card.appendChild(node('div', 'name', level.name));
+      const stars = node('div', 'stars');
+      const count = best?.stars ?? 0;
+      stars.innerHTML = [0, 1, 2].map((i) => `<span class="${i < count ? 'on' : ''}">\u2605</span>`).join('');
+      card.appendChild(stars);
+      if (best) {
+        const secs = best.time.toFixed(2);
+        card.appendChild(node('div', 'num', `最佳 ${secs}s`));
+      }
+      if (!locked) card.addEventListener('click', () => h.selectLevel(index));
+      grid.appendChild(card);
     }
-    if (!locked) card.addEventListener('click', () => h.selectLevel(index));
-    grid.appendChild(card);
-  });
-  box.appendChild(grid);
+    box.appendChild(grid);
+  }
   const row = node('div', 'row compact');
   const back = node('button', 'ghost');
   back.textContent = '返回';

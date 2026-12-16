@@ -60,7 +60,7 @@ function hazardAt(level: ParsedLevel, x: number, y: number): boolean {
 
 export function runLevelValidation(): void {
   suite('levels');
-  assertEqual(LEVELS.length, 20, 'there are twenty levels');
+  assertEqual(LEVELS.length, 30, 'there are thirty levels');
   const ids = LEVELS.map((l) => l.id);
   assertEqual(new Set(ids).size, ids.length, 'level ids are unique');
 
