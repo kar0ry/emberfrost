@@ -5,6 +5,7 @@ import { runSimTests } from './sim.test';
 import { runClientTests } from './client.test';
 import { runDanmakuTests } from './danmaku.test';
 import { runSolvableTests } from './solvable.test';
+import { runPlaythroughTests } from './playthrough.test';
 import { runArtRenderTests } from './art-render.test';
 
 runAtlasTests();
@@ -13,5 +14,6 @@ runSimTests();
 runClientTests();
 runDanmakuTests();
 runSolvableTests();
+runPlaythroughTests();
 await runArtRenderTests();
 process.exit(report());
