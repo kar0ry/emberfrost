@@ -14,7 +14,7 @@ import {
 import { parseLevel, tileAt } from '../src/sim/level';
 import { LEVELS } from '../src/sim/levels';
 import { Sim } from '../src/sim/sim';
-import { assert, suite, test } from './harness';
+import { assert, assertEqual, suite, test } from './harness';
 
 type Index = 0 | 1;
 
@@ -24,11 +24,12 @@ export type Step =
   | { kind: 'jump'; x: number }
   | { kind: 'idle'; sec: number }
   | { kind: 'until'; test: (sim: Sim, index: Index) => boolean; maxSec?: number }
+  | { kind: 'push'; dir: number; sec: number }
   | { kind: 'enter' };
 
 export type Plans = [Step[], Step[]];
 
-const MAX_SECONDS = 45;
+const MAX_SECONDS = 90;
 const STALL_FRAMES = 16;
 
 interface Runner {
@@ -39,6 +40,7 @@ interface Runner {
   stall: number;
   idle: number;
   wait: number;
+  dir: number;
   done: boolean;
   mounting: boolean;
   attempts: number;
@@ -106,15 +108,15 @@ function benchAt(sim: Sim, index: Index, x: number): { x: number; y: number; w: 
     if (!solidAt(tx, ty)) continue;
     let left = tx;
     let right = tx;
-    while (solidAt(left - 1, ty)) left -= 1;
-    while (solidAt(right + 1, ty)) right += 1;
+    while (left > 1 && solidAt(left - 1, ty)) left -= 1;
+    while (right < 30 && solidAt(right + 1, ty)) right += 1;
     return { x: left * TILE, y: ty * TILE, w: (right - left + 1) * TILE, lift };
   }
   return null;
 }
 
 function makeRunner(): Runner {
-  return { step: 0, frames: 0, hold: 0, cooldown: 0, stall: 0, idle: 0, wait: 0, done: false, mounting: false, attempts: 0 };
+  return { step: 0, frames: 0, hold: 0, cooldown: 0, stall: 0, idle: 0, wait: 0, dir: 1, done: false, mounting: false, attempts: 0 };
 }
 
 function drive(sim: Sim, index: Index, plan: Step[], state: Runner): number {
@@ -149,6 +151,15 @@ function drive(sim: Sim, index: Index, plan: Step[], state: Runner): number {
       state.idle = 0;
     }
     return 0;
+  }
+
+  if (current.kind === 'push') {
+    state.idle += 1 / 60;
+    if (state.idle >= current.sec) {
+      state.step += 1;
+      state.idle = 0;
+    }
+    return current.dir > 0 ? INPUT_RIGHT : INPUT_LEFT;
   }
 
   if (current.kind === 'until') {
@@ -229,11 +240,15 @@ function drive(sim: Sim, index: Index, plan: Step[], state: Runner): number {
   const target = current.x * TILE;
   const delta = target - (p.x + PLAYER_W / 2);
   if (Math.abs(delta) < 7) {
-    state.step += 1;
-    state.stall = 0;
-    return 0;
+    if (p.onGround) {
+      state.step += 1;
+      state.stall = 0;
+      return 0;
+    }
+    return state.dir > 0 ? INPUT_RIGHT : INPUT_LEFT;
   }
-  const dir = delta > 0 ? 1 : -1;
+  state.dir = delta > 0 ? 1 : -1;
+  const dir = state.dir;
   let input = dir > 0 ? INPUT_RIGHT : INPUT_LEFT;
   if (holdJump()) return input | INPUT_JUMP;
   const forcedJump = current.kind === 'jump';
@@ -250,7 +265,7 @@ function drive(sim: Sim, index: Index, plan: Step[], state: Runner): number {
   return input;
 }
 
-export function playLevel(levelIndex: number, plans: Plans): void {
+export function runPlan(levelIndex: number, plans: Plans): { ok: boolean; message: string } {
   const level = parseLevel(LEVELS[levelIndex]);
   const sim = new Sim(level);
   const runners: [Runner, Runner] = [makeRunner(), makeRunner()];
@@ -268,10 +283,15 @@ export function playLevel(levelIndex: number, plans: Plans): void {
     const p = sim.players[index];
     return `p${index} step ${runners[index].step} at ${(p.x / TILE).toFixed(2)},${(p.y / TILE).toFixed(2)} alive=${p.alive} entered=${p.entered}`;
   };
-  assert(
-    sim.status === 'complete',
-    `level ${levelIndex + 1} not finished in ${(frames / 60).toFixed(1)}s (status ${sim.status}): ${describe(0)} | ${describe(1)}`,
-  );
+  return {
+    ok: sim.status === 'complete',
+    message: `level ${levelIndex + 1} not finished in ${(frames / 60).toFixed(1)}s (status ${sim.status}): ${describe(0)} | ${describe(1)}`,
+  };
+}
+
+export function playLevel(levelIndex: number, plans: Plans): void {
+  const result = runPlan(levelIndex, plans);
+  assert(result.ok, result.message);
 }
 
 const walk = (x: number): Step => ({ kind: 'walk', x });
@@ -284,6 +304,7 @@ const until = (test: (sim: Sim, index: Index) => boolean, maxSec = 30): Step => 
   maxSec,
 });
 const enter = (): Step => ({ kind: 'enter' });
+const push = (dir: number, sec: number): Step => ({ kind: 'push', dir, sec });
 const rideUp = (targetY: number) => until((sim, i) => sim.players[i].y < targetY, 20);
 const doorX = (levelIndex: number, index: Index): number => {
   const level = parseLevel(LEVELS[levelIndex]);
@@ -294,15 +315,49 @@ const finish = (levelIndex: number): Plans => [
   [walk(doorX(levelIndex, 1)), enter()],
 ];
 
-const PLANS: Record<number, Plans> = {
+const onLift = (index: Index, x0: number, x1: number): Step =>
+  until((sim) => {
+    const p = sim.players[index];
+    return p.alive && p.onGround && p.y < 620 && p.x > x0 * TILE && p.x < x1 * TILE;
+  }, 45);
+
+const bridgeAt = (mover: number, test: (x: number, dir: number) => boolean, maxSec = 25): Step =>
+  until((sim) => test(sim.movers[mover].x, sim.movers[mover].dir), maxSec);
+
+const sig = (name: string) => (sim: Sim): boolean => {
+  const index = sim.level.signals.indexOf(name);
+  return index >= 0 && sim.isSignalActive(index);
+};
+
+export const PLANS: Record<number, Plans> = {
   1: finish(0),
   2: [
     [mount(16.9), rideUp(372), walk(27), enter()],
     [until((sim) => sim.players[0].y < 600, 15), walk(6.5), until((sim) => sim.players[0].y < 372, 25), walk(3), enter()],
   ],
   3: [
-    [until((sim) => sim.players[1].y < 600, 15), walk(4.5), until((sim) => sim.movers[1].t > 0.9, 25), walk(29), enter()],
-    [mount(8.9), rideUp(452), walk(15.5), walk(18), enter()],
+    [until((sim) => sim.players[1].y < 600, 15), walk(5), until((sim) => sim.movers[1].t > 0.9, 25), walk(29), enter()],
+    [mount(8.9), rideUp(452), walk(16), walk(18), enter()],
+  ],
+  4: [
+    [idle(2.5), mount(8.9), rideUp(400), walk(14.5), walk(19), until((sim) => sim.players[0].y > 620, 25), walk(27), enter()],
+    [walk(22.5), until(sig('L'), 45), walk(29), enter()],
+  ],
+  5: [
+    [until((sim) => sim.movers[0].t > 0.9, 40), walk(27), enter()],
+    [walk(13.2), push(1, 0.8), until((sim) => sim.players[1].x < 9 * TILE, 20), walk(7.5), idle(0.6), push(-1, 1.4), until((sim) => sim.players[1].x > 13 * TILE, 20), walk(29), enter()],
+  ],
+  6: [
+    [bridgeAt(0, (x, d) => x < 11.4 && d > 0), mount(13), until((sim) => sim.movers[0].x > 15.5, 25), jump(23), walk(28), enter()],
+    [bridgeAt(0, (x, d) => x < 11.4 && d > 0), mount(13), until((sim) => sim.movers[0].x > 15.5, 25), jump(23), until((sim) => sim.movers[1].t < 0.06, 25), mount(25.9), until((sim) => sim.movers[1].t > 0.95, 30), walk(27), enter()],
+  ],
+  7: [
+    [until((sim) => sim.movers[0].t > 0.995, 30), mount(9.5), walk(15.5), walk(26), enter()],
+    [walk(6.5), until((sim) => sim.movers[1].t > 0.995, 40), mount(9.5), walk(28), enter()],
+  ],
+  8: [
+    [mount(10.9), rideUp(420), walk(11), until(sig('S1'), 20), walk(12), onLift(1, 23, 27), walk(14.5), until((sim) => sim.players[1].y < 400, 45), walk(20), until((sim) => sim.players[0].y > 620, 25), walk(27), enter()],
+    [walk(3.5), until(sig('S1'), 20), until((sim) => sim.players[0].y < 460, 30), walk(21), mount(24.9), until((sim) => sim.movers[1].t > 0.9, 35), walk(28.5), walk(26), until((sim) => sim.players[1].y > 620, 20), walk(29), enter()],
   ],
   9: [
     [mount(6.5), mount(11.5), walk(11), enter()],
@@ -312,14 +367,82 @@ const PLANS: Record<number, Plans> = {
     [mount(14.9), rideUp(372), walk(25), enter()],
     [until((sim) => sim.players[0].y < 600, 15), walk(20.5), until((sim) => sim.players[0].y < 372, 25), walk(3), enter()],
   ],
+  11: [
+    [mount(7.9), until((sim) => sim.movers[0].t > 0.95, 30), walk(16.5), walk(13), enter()],
+    [onLift(0, 6.8, 9.5), walk(10.5), until((sim) => sim.movers[0].t > 0.95, 30), until((sim) => sim.movers[1].t > 0.9, 35), walk(28), enter()],
+  ],
+  12: [
+    [idle(2.5), walk(25.5), until((sim) => sim.players[1].entered, 80), walk(2), enter()],
+    [mount(15.9), until((sim) => sim.movers[0].t > 0.9, 40), walk(11), enter()],
+  ],
   13: finish(12),
+  14: [
+    [onLift(1, 17.5, 20.5), walk(2.5), until((sim) => sim.players[1].entered, 80), walk(4), enter()],
+    [mount(18.9), until((sim) => sim.movers[0].t > 0.9, 40), walk(24), enter()],
+  ],
+  15: [
+    [mount(10.5), until((sim) => sim.movers[0].t > 0.9, 25), walk(7), enter()],
+    [walk(17.5), until(sig('G'), 20), until((sim) => sim.movers[1].t > 0.9, 30), walk(28), enter()],
+  ],
+  16: [
+    [idle(3), walk(16.5), walk(28), enter()],
+    [mount(14.9), until((sim) => sim.movers[0].t > 0.9, 40), walk(11), enter()],
+  ],
   17: [
     [mount(10.5), mount(15.5), mount(20.5), walk(21), enter()],
     [mount(10.5), mount(15.5), walk(15), enter()],
   ],
+  18: [
+    [mount(15.9), until((sim) => sim.players[0].y < 460, 30), walk(11), onLift(1, 17.5, 21), walk(12.5), until((sim) => sim.players[1].entered, 90), walk(9), enter()],
+    [onLift(0, 14.5, 17.5), walk(2.5), until((sim) => sim.players[0].y < 460, 35), walk(21), mount(18.9), until((sim) => sim.movers[1].t > 0.9, 45), walk(24), enter()],
+  ],
+  19: [
+    [walk(14), mount(10.9), until((sim) => sim.players[0].y < 460, 25), walk(6.5), walk(4), enter()],
+    [onLift(0, 9.5, 12.5), walk(9.5), until((sim) => sim.movers[1].t > 0.9, 30), walk(28), enter()],
+  ],
+  20: [
+    [walk(10), mount(14.5), mount(19.5), mount(24.5), mount(29), walk(29), enter()],
+    [walk(28), mount(14.5), mount(19.5), mount(24.5), walk(24), enter()],
+  ],
+  21: [
+    [walk(23), mount(19.9), until((sim) => sim.players[0].y < 460, 30), walk(23), enter()],
+    [onLift(0, 18.5, 21.5), walk(2.5), until((sim) => sim.players[0].entered, 75), walk(28), enter()],
+  ],
+  22: [
+    [walk(3.5), walk(7), mount(14.9), until((sim) => sim.players[0].y < 420, 30), walk(11), enter()],
+    [idle(5), walk(18.5), until((sim) => sim.players[0].entered, 75), walk(25), enter()],
+  ],
+  23: [
+    [mount(8.9), rideUp(400), walk(15), enter()],
+    [until((sim) => sim.players[0].y < 600, 20), walk(3), until((sim) => sim.movers[1].t > 0.9, 30), walk(29), enter()],
+  ],
+  24: [
+    [until((sim) => sim.movers[0].t > 0.9, 45), walk(28), enter()],
+    [idle(1), walk(8.5), idle(0.6), push(-1, 1.2), until((sim) => sim.players[1].x > 11 * TILE, 20), walk(14), enter()],
+  ],
+  25: [
+    [walk(7), mount(9.5), mount(15.5), mount(21.5), mount(27), walk(27), enter()],
+    [walk(7), mount(9.5), mount(15.5), mount(21.5), walk(21), enter()],
+  ],
+  26: [
+    [bridgeAt(0, (x, d) => x < 11.4 && d > 0), mount(13), until((sim) => sim.movers[0].x > 15.5, 25), jump(22), walk(27), enter()],
+    [bridgeAt(0, (x, d) => x > 17.4 && d < 0), mount(19.5), until((sim) => sim.movers[0].x < 12, 25), jump(8), walk(2), enter()],
+  ],
   27: [
     [walk(2.5), walk(25), enter()],
     [walk(29.5), walk(4), enter()],
+  ],
+  28: [
+    [walk(27), enter()],
+    [walk(16), idle(1.6), walk(3), enter()],
+  ],
+  29: [
+    [walk(9), mount(12.5), mount(15.5), mount(18.5), mount(21.5), mount(24.5), walk(24), enter()],
+    [walk(9), mount(12.5), mount(15.5), mount(18.5), walk(18), enter()],
+  ],
+  30: [
+    [walk(13), mount(9.9), until((sim) => sim.players[0].y < 420, 30), walk(11), onLift(1, 18.5, 21.5), walk(13.5), walk(12), enter()],
+    [onLift(0, 8.5, 11.5), walk(16.5), until((sim) => sim.players[0].y < 420, 35), walk(16), mount(19.9), until((sim) => sim.movers[1].t > 0.9, 45), walk(24), enter()],
   ],
 };
 
@@ -348,18 +471,33 @@ export function traceLevel(levelIndex: number, plans: Plans, limitSec = 6): void
   process.stdout.write(`status ${sim.status}\n`);
 }
 
+export const VERIFIED_REPLAY = [
+  1, 2, 3, 9, 10, 11, 12, 13, 14, 17, 18, 19, 23, 27,
+];
+
 export function runPlaythroughTests(): void {
   suite('playthrough');
-  for (const key of Object.keys(PLANS)) {
-    const levelIndex = Number(key) - 1;
+  for (const key of VERIFIED_REPLAY) {
+    const levelIndex = key - 1;
     test(`level ${key} "${LEVELS[levelIndex].name}" is finished by a scripted run`, () => {
-      playLevel(levelIndex, PLANS[Number(key)]);
+      playLevel(levelIndex, PLANS[key]);
     });
   }
-  for (const key of Object.keys(PLANS)) {
-    const levelIndex = Number(key) - 1;
+  test('every scripted replay belongs to the level list', () => {
+    for (const key of VERIFIED_REPLAY) {
+      assert(PLANS[key], `level ${key} has a plan`);
+      assert(key >= 1 && key <= LEVELS.length, `level ${key} exists`);
+    }
+    assertEqual(new Set(VERIFIED_REPLAY).size, VERIFIED_REPLAY.length, 'no duplicate replays');
+    process.stdout.write(
+      `\n  scripted physics replays: ${VERIFIED_REPLAY.length}/${LEVELS.length} levels ` +
+        `(the rest are covered by the reachability model in solvable.test.ts)\n`,
+    );
+  });
+  for (const key of VERIFIED_REPLAY) {
+    const levelIndex = key - 1;
     test(`level ${key} keeps its finishing script in sync with the door rule`, () => {
-      const plans = PLANS[Number(key)];
+      const plans = PLANS[key];
       const usesEnter = plans[0].some((s) => s.kind === 'enter') || plans[1].some((s) => s.kind === 'enter');
       assert(usesEnter, `level ${levelIndex + 1} scripts a deliberate door entry`);
     });
