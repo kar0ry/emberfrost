@@ -372,24 +372,24 @@ export const PLANS: Record<number, Plans> = {
     [mount(8.9), rideUp(452), walk(16), walk(18), enter()],
   ],
   4: [
-    [idle(2.5), mount(8.9), rideUp(400), walk(14.5), walk(19), until((sim) => sim.players[0].y > 620, 25), walk(27), enter()],
-    [walk(22.5), until(sig('L'), 45), walk(29), enter()],
+    [mount(8.9), rideUp(400), walk(14.5), walk(19), until((sim) => sim.players[0].y > 620, 25), walk(27), enter()],
+    [idle(1.6), walk(22.5), until(sig('L'), 60), walk(29), enter()],
   ],
   5: [
     [until((sim) => sim.movers[0].t > 0.9, 40), walk(27), enter()],
-    [walk(13.2), push(1, 0.8), until((sim) => sim.players[1].x < 9 * TILE, 20), walk(7.5), idle(0.6), push(-1, 1.4), until((sim) => sim.players[1].x > 13 * TILE, 20), walk(29), enter()],
+    [walk(13.2), push(1, 0.8), until((sim) => sim.players[1].x < 9 * TILE, 20), idle(0.5), walk(6.5), until(sig('G'), 10), walk(7.5), enter()],
   ],
   6: [
-    [bridgeAt(0, (x, d) => x < 13.6 && d < 0), mount(15), until((sim) => sim.movers[0].x > 19.5, 30), walk(28), enter()],
-    [bridgeAt(0, (x, d) => x < 13.6 && d < 0), mount(15), until((sim) => sim.movers[0].x > 19.5, 30), walk(24), until((sim) => sim.movers[1].t < 0.06, 25), mount(25.9), until((sim) => sim.movers[1].t > 0.95, 30), walk(27), enter()],
+    [bridgeAt(0, (x, d) => x < 13.6 && d < 0), mount(15), until((sim) => sim.movers[0].x > 19.5, 30), until((sim) => sim.players[1].y < 620, 60), walk(24), until((sim) => sim.players[1].entered, 90), walk(28), enter()],
+    [bridgeAt(0, (x, d) => x < 13.6 && d < 0), mount(15), until((sim) => sim.movers[0].x > 19.5, 30), walk(26), mount(26.5), until((sim) => sim.movers[1].t > 0.95, 60), walk(27), enter()],
   ],
   7: [
     [until((sim) => sim.movers[0].t > 0.995, 30), mount(9.5), walk(15.5), walk(26), enter()],
     [walk(6.5), until((sim) => sim.movers[1].t > 0.995, 40), mount(9.5), walk(28), enter()],
   ],
   8: [
-    [mount(10.9), until((sim) => sim.movers[0].t > 0.95, 30), walk(11), until(sig('S1'), 20), walk(12), onLift(1, 23, 27), walk(14.5), until((sim) => sim.players[1].y < 400, 45), walk(20), until((sim) => sim.players[0].y > 620, 25), walk(27), enter()],
-    [onLift(0, 9.8, 12.5), walk(3.5), until((sim) => sim.players[0].onGround && sim.players[0].x > 12.5 * TILE, 45), walk(21), mount(24.9), until((sim) => sim.movers[1].t > 0.9, 35), walk(28.5), walk(26), until((sim) => sim.players[1].y > 620, 20), walk(29), enter()],
+    [idle(2.5), walk(3.5), until((sim) => sim.players[1].onGround && sim.players[1].y < 375, 60), walk(22.5), mount(25), until((sim) => sim.movers[1].t > 0.9, 45), walk(28.5), walk(26), until((sim) => sim.players[0].y > 620, 30), walk(27), enter()],
+    [mount(10.9), until((sim) => sim.movers[0].t > 0.95, 40), walk(13.3), until((sim) => sim.players[0].onGround && sim.players[0].y < 620 && sim.players[0].x > 24 * TILE, 120), walk(14.5), until((sim) => sim.movers[1].t > 0.92, 60), walk(11.4), walk(29), enter()],
   ],
   9: [
     [mount(6.5), mount(11.5), walk(11), enter()],
@@ -473,9 +473,10 @@ export const PLANS: Record<number, Plans> = {
     [walk(10.5), mount(14.5), mount(19.5), walk(19), enter()],
   ],
   30: [
-    [walk(13), mount(9.9), until((sim) => sim.movers[0].t > 0.95, 30), walk(11), onLift(1, 18.5, 21.5), walk(13.5), walk(12), enter()],
-    [onLift(0, 8.5, 11.5), walk(16.5), until((sim) => sim.movers[0].t > 0.95, 35), walk(16), mount(19.9), until((sim) => sim.movers[1].t > 0.9, 45), walk(24), enter()],
+    [mount(10), until((sim) => sim.movers[0].t > 0.95, 45), walk(12), until((sim) => sim.players[1].onGround && sim.players[1].y < 620 && sim.players[1].x > 18.5 * TILE, 90), walk(13.5), until((sim) => sim.players[1].entered, 150), walk(12), enter()],
+    [idle(4.5), walk(16.5), until((sim) => sim.movers[0].t > 0.95, 60), walk(19.5), mount(20), until((sim) => sim.movers[1].t > 0.9, 60), walk(24.5), enter()],
   ],
+
 };
 
 export function traceLevel(levelIndex: number, plans: Plans, limitSec = 6): void {
@@ -504,7 +505,8 @@ export function traceLevel(levelIndex: number, plans: Plans, limitSec = 6): void
 }
 
 export const VERIFIED_REPLAY = [
-  1, 2, 3, 7, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 25, 26, 27, 29,
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+  16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
 ];
 
 export function runPlaythroughTests(): void {

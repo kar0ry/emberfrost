@@ -120,7 +120,7 @@ export const LEVELS: LevelDef[] = [
   {
     id: 5,
     name: '传送门',
-    hint: '传送门一进一出，成对使用。左边那间密室没有门，只能靠水门进去：进去拉下机关，吊闸才会升起来。',
+    hint: '传送门一进一出，成对使用。水人的门就在左边那间密室里，只能靠传送门进去：先拉机关，吊闸才会升起来。',
     rows: grid({
       8: '######........................',
       10: '#########....................',
@@ -136,9 +136,9 @@ export const LEVELS: LevelDef[] = [
     ],
     doors: [
       { x: 27, y: 16, element: 'fire' },
-      { x: 29, y: 16, element: 'water' },
+      { x: 7, y: 16, element: 'water' },
     ],
-    switches: [{ kind: 'lever', x: 7, y: 16, signal: 'G' }],
+    switches: [{ kind: 'lever', x: 6, y: 16, signal: 'G' }],
     movers: [{ x: 22, y: 11, w: 1, h: 6, dx: 0, dy: -6, speed: 0.8, requires: ['G'], kind: 'gate' }],
     portals: [
       { x: 5, y: 16, pair: 'a', element: 'water' },
@@ -147,7 +147,7 @@ export const LEVELS: LevelDef[] = [
       { x: 3, y: 8, pair: 'b', element: 'fire' },
     ],
     gems: [
-      { x: 4, y: 15, element: 'water' },
+      { x: 8, y: 15, element: 'water' },
       { x: 5, y: 8, element: 'fire' },
       { x: 11, y: 15, element: 'water' },
       { x: 25, y: 15, element: 'fire' },
@@ -157,7 +157,7 @@ export const LEVELS: LevelDef[] = [
   {
     id: 6,
     name: '自动渡台',
-    hint: '紫色渡台永远在来回移动，看准时机跳上去。上楼的那部升降台仍然需要有人踩住按钮。',
+    hint: '紫色渡台永远在来回移动，看准时机跳上去。上楼的升降台要火人踩住按钮才会升，说好谁先上。',
     rows: grid({
       8: '..........................####',
       15: '..............%%%%............',
@@ -170,10 +170,10 @@ export const LEVELS: LevelDef[] = [
       { x: 28, y: 16, element: 'fire' },
       { x: 27, y: 8, element: 'water' },
     ],
-    switches: [],
+    switches: [{ kind: 'button', x: 24, y: 16, signal: 'S1' }],
     movers: [
       { x: 13, y: 15, w: 5, h: 1, dx: 7, dy: 0, speed: 0.16, requires: [], oscillate: true, kind: 'bridge' },
-      { x: 25, y: 15, w: 2, h: 1, dx: 0, dy: -6, speed: 0.18, requires: [], oscillate: true, kind: 'lift' },
+      { x: 26, y: 15, w: 1, h: 1, dx: 0, dy: -6, speed: 0.3, requires: ['S1'], kind: 'lift' },
     ],
     gems: [
       { x: 5, y: 15, element: 'fire' },
@@ -219,11 +219,10 @@ export const LEVELS: LevelDef[] = [
   {
     id: 8,
     name: '双塔',
-    hint: '两台升降台，两台都得有人照顾。左边那个按钮要一直踩住，另一台才能动。',
+    hint: '两台升降台，两台都得有人照顾。一个人踩住按钮，另一个人先站上去，谁也别抢先。',
     rows: grid({
       8: '.........................#####',
       9: '...........########...........',
-      15: '............%%................',
     }),
     spawns: [
       { x: 4, y: 16, element: 'fire' },
