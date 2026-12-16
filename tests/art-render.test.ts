@@ -67,7 +67,7 @@ export async function runArtRenderTests(): Promise<void> {
       allLevelsOk.push(`level ${index + 1}: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
-  check('all eight levels render with sprites', allLevelsOk.length === 0, allLevelsOk.join('; '));
+  check('every level renders with sprites', allLevelsOk.length === 0, allLevelsOk.join('; '));
 
   installImageStub('fail');
   const failing = new SpriteAtlas('art/');
