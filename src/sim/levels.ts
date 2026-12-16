@@ -293,7 +293,7 @@ export const LEVELS: LevelDef[] = [
     }),
     spawns: [{ x: 4, y: 16, element: 'fire' }, { x: 15, y: 16, element: 'water' }],
     doors: [{ x: 13, y: 9, element: 'fire' }, { x: 28, y: 16, element: 'water' }],
-    switches: [{ kind: 'lever', x: 2, y: 16, signal: 'S1' }, { kind: 'lever', x: 16, y: 9, signal: 'S2' }],
+    switches: [{ kind: 'lever', x: 10, y: 16, signal: 'S1' }, { kind: 'lever', x: 16, y: 9, signal: 'S2' }],
     movers: [{ x: 8, y: 15, w: 2, h: 1, dx: 0, dy: -5, speed: 0.5, requires: ['S1'], kind: 'lift' }, { x: 24, y: 11, w: 1, h: 6, dx: 0, dy: -6, speed: 0.8, requires: ['S2'], kind: 'gate' }],
     gems: [{ x: 12, y: 15, element: 'fire' }, { x: 19, y: 9, element: 'fire' }, { x: 16, y: 15, element: 'water' }, { x: 27, y: 15, element: 'water' }],
     times: [40, 60, 85],
