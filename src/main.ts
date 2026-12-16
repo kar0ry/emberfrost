@@ -94,6 +94,7 @@ class App {
       this.accumulator = 0;
     });
     this.showMenu();
+    void renderer.preloadArt();
     this.lastFrame = performance.now();
     requestAnimationFrame((now) => this.frame(now));
   }

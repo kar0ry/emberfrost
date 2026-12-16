@@ -1,0 +1,402 @@
+{
+  "pack_name": "Emberfrost Refined 16-bit Pixel Art Pack (v2 Complete Edition)",
+  "version": "2.0.0",
+  "rendering_hint": "Set ctx.imageSmoothingEnabled = false before drawImage()",
+  "constraints_verified": {
+    "tile_size_px": 40,
+    "level_grid_tiles": [
+      32,
+      18
+    ],
+    "canvas_resolution_px": [
+      1280,
+      720
+    ],
+    "character_hitbox_px": [
+      24,
+      34
+    ],
+    "character_sprite_canvas_px": [
+      32,
+      40
+    ],
+    "character_draw_offset_px": {
+      "x": -4,
+      "y": -6
+    },
+    "semantic_palette": {
+      "fire": "#ff7a2f",
+      "fire_bright": "#ffc773",
+      "water": "#46b7ff",
+      "water_bright": "#b6e6ff",
+      "acid": "#9dff4d"
+    }
+  },
+  "assets": {
+    "characters": {
+      "fire": {
+        "frame_size": [
+          32,
+          40
+        ],
+        "hitbox_in_frame": {
+          "x": 4,
+          "y": 6,
+          "width": 24,
+          "height": 34
+        },
+        "draw_offset": {
+          "x": -4,
+          "y": -6
+        },
+        "total_frames": 35,
+        "master_spritesheet": "characters/fire/fire_spritesheet.png",
+        "animations": {
+          "idle": {
+            "frames": 6,
+            "fps": 8,
+            "master_start_index": 0,
+            "sheet": "characters/fire/fire_idle_sheet.png"
+          },
+          "run": {
+            "frames": 8,
+            "fps": 14,
+            "master_start_index": 6,
+            "sheet": "characters/fire/fire_run_sheet.png"
+          },
+          "jump_up": {
+            "frames": 2,
+            "fps": 10,
+            "master_start_index": 14,
+            "sheet": "characters/fire/fire_jump_up_sheet.png"
+          },
+          "jump_apex": {
+            "frames": 1,
+            "fps": 8,
+            "master_start_index": 16,
+            "sheet": "characters/fire/fire_jump_apex.png"
+          },
+          "fall": {
+            "frames": 2,
+            "fps": 10,
+            "master_start_index": 17,
+            "sheet": "characters/fire/fire_fall_sheet.png"
+          },
+          "land": {
+            "frames": 2,
+            "fps": 12,
+            "master_start_index": 19,
+            "sheet": "characters/fire/fire_land_sheet.png"
+          },
+          "push": {
+            "frames": 4,
+            "fps": 8,
+            "master_start_index": 21,
+            "sheet": "characters/fire/fire_push_sheet.png"
+          },
+          "death": {
+            "frames": 6,
+            "fps": 12,
+            "master_start_index": 25,
+            "sheet": "characters/fire/fire_death_sheet.png"
+          },
+          "win": {
+            "frames": 4,
+            "fps": 10,
+            "master_start_index": 31,
+            "sheet": "characters/fire/fire_win_sheet.png"
+          }
+        }
+      },
+      "water": {
+        "frame_size": [
+          32,
+          40
+        ],
+        "hitbox_in_frame": {
+          "x": 4,
+          "y": 6,
+          "width": 24,
+          "height": 34
+        },
+        "draw_offset": {
+          "x": -4,
+          "y": -6
+        },
+        "total_frames": 35,
+        "master_spritesheet": "characters/water/water_spritesheet.png",
+        "animations": {
+          "idle": {
+            "frames": 6,
+            "fps": 8,
+            "master_start_index": 0,
+            "sheet": "characters/water/water_idle_sheet.png"
+          },
+          "run": {
+            "frames": 8,
+            "fps": 14,
+            "master_start_index": 6,
+            "sheet": "characters/water/water_run_sheet.png"
+          },
+          "jump_up": {
+            "frames": 2,
+            "fps": 10,
+            "master_start_index": 14,
+            "sheet": "characters/water/water_jump_up_sheet.png"
+          },
+          "jump_apex": {
+            "frames": 1,
+            "fps": 8,
+            "master_start_index": 16,
+            "sheet": "characters/water/water_jump_apex.png"
+          },
+          "fall": {
+            "frames": 2,
+            "fps": 10,
+            "master_start_index": 17,
+            "sheet": "characters/water/water_fall_sheet.png"
+          },
+          "land": {
+            "frames": 2,
+            "fps": 12,
+            "master_start_index": 19,
+            "sheet": "characters/water/water_land_sheet.png"
+          },
+          "push": {
+            "frames": 4,
+            "fps": 8,
+            "master_start_index": 21,
+            "sheet": "characters/water/water_push_sheet.png"
+          },
+          "death": {
+            "frames": 6,
+            "fps": 12,
+            "master_start_index": 25,
+            "sheet": "characters/water/water_death_sheet.png"
+          },
+          "win": {
+            "frames": 4,
+            "fps": 10,
+            "master_start_index": 31,
+            "sheet": "characters/water/water_win_sheet.png"
+          }
+        }
+      }
+    },
+    "tiles": {
+      "size": [
+        40,
+        40
+      ],
+      "variants": [
+        "tiles/brick_solid.png",
+        "tiles/brick_top.png",
+        "tiles/brick_top_left.png",
+        "tiles/brick_top_right.png",
+        "tiles/brick_bottom.png",
+        "tiles/brick_left.png",
+        "tiles/brick_right.png",
+        "tiles/brick_inner.png",
+        "tiles/brick_cracked.png",
+        "tiles/brick_rune_fire.png",
+        "tiles/brick_rune_water.png",
+        "tiles/brick_oneway.png",
+        "tiles/brick_pillar.png"
+      ]
+    },
+    "liquids": {
+      "size": [
+        40,
+        40
+      ],
+      "top_frames": 8,
+      "top_fps": 10,
+      "body_frames": 4,
+      "body_fps": 6,
+      "types": [
+        "fire",
+        "water",
+        "acid"
+      ]
+    },
+    "gems": {
+      "size": [
+        32,
+        32
+      ],
+      "frames": 8,
+      "fps": 10,
+      "types": [
+        "fire",
+        "water",
+        "bonus"
+      ],
+      "collect_fx": {
+        "size": [
+          32,
+          32
+        ],
+        "frames": 5,
+        "fps": 16,
+        "sheet": "gems/gem_collect_fx_sheet.png"
+      }
+    },
+    "mechanisms": {
+      "lever": {
+        "size": [
+          40,
+          40
+        ],
+        "frames": 5,
+        "fps": 16,
+        "sheet": "mechanisms/lever_sheet.png"
+      },
+      "button": {
+        "size": [
+          40,
+          20
+        ],
+        "colors": [
+          "gold",
+          "fire",
+          "water",
+          "purple"
+        ],
+        "states": [
+          "up",
+          "mid",
+          "down"
+        ]
+      },
+      "platform": {
+        "size": [
+          40,
+          20
+        ],
+        "parts": [
+          "left",
+          "mid",
+          "right",
+          "single"
+        ],
+        "pulse_frames": 2
+      },
+      "crate": {
+        "size": [
+          40,
+          40
+        ],
+        "styles": [
+          "wood",
+          "stone",
+          "iron"
+        ]
+      },
+      "laser": {
+        "emitter_size": [
+          40,
+          40
+        ],
+        "emitter_states": [
+          "on",
+          "off"
+        ],
+        "directions": [
+          "right",
+          "down",
+          "left",
+          "up"
+        ],
+        "beam_size": [
+          40,
+          40
+        ],
+        "beam_frames": 4,
+        "beam_fps": 16,
+        "impact_size": [
+          32,
+          32
+        ],
+        "impact_frames": 4
+      }
+    },
+    "portals": {
+      "size": [
+        40,
+        60
+      ],
+      "frames": 8,
+      "fps": 12,
+      "types": [
+        "a",
+        "b",
+        "c"
+      ]
+    },
+    "doors": {
+      "size": [
+        48,
+        64
+      ],
+      "frames": 6,
+      "fps": 12,
+      "types": [
+        "fire",
+        "water"
+      ]
+    },
+    "particles": {
+      "size": [
+        16,
+        16
+      ],
+      "fire": [
+        "particle_fire_0.png",
+        "particle_fire_1.png",
+        "particle_fire_2.png"
+      ],
+      "water": [
+        "particle_water_0.png",
+        "particle_water_1.png",
+        "particle_water_2.png"
+      ],
+      "acid": [
+        "particle_acid_0.png",
+        "particle_acid_1.png",
+        "particle_acid_2.png"
+      ],
+      "dust": [
+        "particle_dust_0.png",
+        "particle_dust_1.png"
+      ],
+      "star": "particle_star.png"
+    },
+    "hud": {
+      "icons_32x32": [
+        "hud/hud_pause.png",
+        "hud/hud_play.png",
+        "hud/hud_restart.png",
+        "hud/hud_sound_on.png",
+        "hud/hud_sound_off.png",
+        "hud/hud_menu.png",
+        "hud/hud_clock.png",
+        "hud/hud_star_full.png",
+        "hud/hud_star_empty.png",
+        "hud/hud_gem_fire.png",
+        "hud/hud_gem_water.png",
+        "hud/hud_gem_bonus.png"
+      ],
+      "touch": [
+        "hud/ui_joystick_base.png",
+        "hud/ui_joystick_knob.png",
+        "hud/ui_btn_jump.png",
+        "hud/ui_btn_switch.png"
+      ]
+    },
+    "backgrounds": {
+      "full": "backgrounds/bg_temple_1280x720.png",
+      "parallax_far": "backgrounds/bg_parallax_far.png",
+      "parallax_mid": "backgrounds/bg_parallax_mid.png"
+    }
+  }
+}

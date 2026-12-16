@@ -434,7 +434,7 @@ function serveStatic(req: IncomingMessage, res: ServerResponse): void {
     return;
   }
   const ext = extname(full).toLowerCase();
-  const immutable = pathname.startsWith('/assets/');
+  const immutable = pathname.startsWith('/assets/') || pathname.startsWith('/art/');
   res.writeHead(200, {
     'content-type': MIME[ext] ?? 'application/octet-stream',
     'content-length': stat.size,

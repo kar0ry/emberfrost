@@ -1,4 +1,6 @@
 import { PLAYER_H, PLAYER_W, TILE, VIEW_H, VIEW_W, TILE_ACID, TILE_LAVA, TILE_SOLID, TILE_WATER } from '../sim/constants';
+import { SpriteAtlas } from './atlas';
+import { SpriteLayer } from './sprite-layer';
 import { boxRect, doorRect, gemRect, itemRect, moverRect, switchRect, type Rect } from '../sim/geometry';
 import { tileAt } from '../sim/level';
 import type { PlayerState, Sim, SimEvent } from '../sim/sim';
@@ -34,6 +36,7 @@ interface Particle {
   color: string;
   gravity: number;
   additive: boolean;
+  ref?: string;
 }
 
 function rgba(hex: string, alpha: number): string {
@@ -73,13 +76,29 @@ export class Renderer {
   private flashColor = '#ffffff';
   private level: ParsedLevel | null = null;
   private clock = 0;
+  private atlas = new SpriteAtlas('art/');
+  private artDisabled = typeof location !== 'undefined' && new URLSearchParams(location.search).get('art') === 'code';
+  private sprites: SpriteLayer;
+  private atlasRequested = false;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) throw new Error('canvas 2d context unavailable');
     this.ctx = ctx;
+    this.ctx.imageSmoothingEnabled = false;
+    this.sprites = new SpriteLayer(ctx, this.atlas);
     this.resize();
+  }
+
+  preloadArt(): Promise<boolean> {
+    this.atlasRequested = true;
+    if (this.artDisabled) return Promise.resolve(false);
+    return this.atlas.preload();
+  }
+
+  get artReady(): boolean {
+    return this.atlas.ready;
   }
 
   setLevel(level: ParsedLevel): void {
@@ -106,6 +125,7 @@ export class Renderer {
     this.scale = Math.min(this.canvas.width / VIEW_W, this.canvas.height / VIEW_H);
     this.offsetX = (this.canvas.width - VIEW_W * this.scale) / 2;
     this.offsetY = (this.canvas.height - VIEW_H * this.scale) / 2;
+    this.ctx.imageSmoothingEnabled = false;
   }
 
   consume(events: SimEvent[], playerRects: Rect[]): void {
@@ -114,22 +134,22 @@ export class Renderer {
       const target = [playerRects[index] ?? playerRects[0]];
       switch (event.type) {
         case 'gem':
-          this.burst(event.element === 'fire' ? FIRE : WATER, 14, 1, target);
+          this.burst(event.element === 'fire' ? FIRE : WATER, 14, 1, target, 900, true, 'gem.fx');
           break;
         case 'death':
           this.shake = Math.max(this.shake, 10);
           this.flash = 0.35;
           this.flashColor = '#ff4d4d';
-          this.burst('#ff6b6b', 26, 1.4, target);
+          this.burst('#ff6b6b', 26, 1.4, target, 900, true, 'particle.dust');
           break;
         case 'jump':
-          this.burst('#ffffff', 5, 0.6, target, 0.5);
+          this.burst('#ffffff', 5, 0.6, target, 0.5, true, 'particle.dust');
           break;
         case 'land':
-          this.burst('#c9d6ff', 6, 0.5, target, 0.4);
+          this.burst('#c9d6ff', 6, 0.5, target, 0.4, true, 'particle.dust');
           break;
         case 'portal':
-          this.burst('#c08bff', 18, 1, target);
+          this.burst('#c08bff', 18, 1, target, 900, true, 'particle.star');
           break;
         case 'lever':
           this.burst(event.on ? FIRE_LIGHT : WATER_LIGHT, 8, 0.8, [playerRects[0]], 0.6);
@@ -144,7 +164,7 @@ export class Renderer {
     }
   }
 
-  private burst(color: string, count: number, power: number, source: Rect[], gravity = 900, additive = true): void {
+  private burst(color: string, count: number, power: number, source: Rect[], gravity = 900, additive = true, ref?: string): void {
     const origin = source[0] ?? { x: VIEW_W / 2, y: VIEW_H / 2, w: 0, h: 0 };
     for (let i = 0; i < count; i++) {
       const angle = Math.random() * Math.PI * 2;
@@ -160,6 +180,7 @@ export class Renderer {
         color,
         gravity,
         additive,
+        ref,
       });
     }
   }
@@ -169,6 +190,7 @@ export class Renderer {
     if (Math.random() > dt * 9) return;
     const tile = this.hazardTiles[Math.floor(Math.random() * this.hazardTiles.length)];
     const color = tile.kind === TILE_LAVA ? FIRE : tile.kind === TILE_WATER ? WATER : ACID;
+    const ref = tile.kind === TILE_LAVA ? 'particle.fire' : tile.kind === TILE_WATER ? 'particle.water' : 'particle.acid';
     this.particles.push({
       x: tile.x * TILE + Math.random() * TILE,
       y: tile.y * TILE + TILE,
@@ -180,6 +202,7 @@ export class Renderer {
       color,
       gravity: -40,
       additive: true,
+      ref,
     });
   }
 
@@ -197,16 +220,19 @@ export class Renderer {
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     ctx.setTransform(this.scale, 0, 0, this.scale, this.offsetX + shakeX, this.offsetY + shakeY);
 
-    this.drawBackdrop(sim.level);
-    this.drawTiles(sim.level);
-    this.drawMovers(sim);
-    this.drawPortals(sim.level);
-    this.drawDoors(sim);
-    this.drawGems(sim);
-    this.drawSwitches(sim);
-    this.drawLasers(sim);
-    this.drawBoxes(sim);
-    this.drawPlayers(sim);
+    if (!this.atlasRequested && !this.artDisabled) void this.preloadArt();
+    this.sprites.tick(dt);
+    const averageX = (sim.players[0].x + sim.players[1].x) / 2;
+    if (!this.sprites.backdrop(sim.level, averageX)) this.drawBackdrop(sim.level);
+    if (!this.sprites.tiles(sim.level)) this.drawTiles(sim.level);
+    if (!this.sprites.movers(sim)) this.drawMovers(sim);
+    if (!this.sprites.portals(sim.level)) this.drawPortals(sim.level);
+    if (!this.sprites.doors(sim)) this.drawDoors(sim);
+    if (!this.sprites.gems(sim)) this.drawGems(sim);
+    if (!this.sprites.switches(sim)) this.drawSwitches(sim);
+    if (!this.sprites.lasers(sim)) this.drawLasers(sim);
+    if (!this.sprites.boxes(sim)) this.drawBoxes(sim);
+    if (!this.sprites.players(sim, dt)) this.drawPlayers(sim);
     this.drawParticles(dt);
 
     ctx.setTransform(this.scale, 0, 0, this.scale, this.offsetX, this.offsetY);
@@ -660,6 +686,10 @@ export class Renderer {
       particle.x += particle.vx * dt;
       particle.y += particle.vy * dt;
       const alpha = Math.max(0, Math.min(1, particle.life / 0.6));
+      if (this.sprites.particle(particle.x, particle.y, particle.size, alpha, particle.ref, particle.color, particle.gravity)) {
+        alive.push(particle);
+        continue;
+      }
       ctx.save();
       if (particle.additive) ctx.globalCompositeOperation = 'lighter';
       ctx.fillStyle = rgba(particle.color, alpha);
@@ -715,12 +745,15 @@ export class Renderer {
 
     const [gold, silver, bronze] = hud.starTimes;
     const starCount = sim.time <= gold ? 3 : sim.time <= silver ? 2 : sim.time <= bronze ? 1 : 0;
-    ctx.textAlign = 'center';
-    ctx.font = '16px system-ui, sans-serif';
-    for (let i = 0; i < 3; i++) {
-      ctx.fillStyle = i < starCount ? '#ffd35c' : 'rgba(255,255,255,0.16)';
-      ctx.fillText('\u2605', VIEW_W / 2 - 26 + i * 26, 34);
+    if (!this.sprites.hudIcons(sim, hud.starTimes)) {
+      ctx.textAlign = 'center';
+      ctx.font = '16px system-ui, sans-serif';
+      for (let i = 0; i < 3; i++) {
+        ctx.fillStyle = i < starCount ? '#ffd35c' : 'rgba(255,255,255,0.16)';
+        ctx.fillText('\u2605', VIEW_W / 2 - 26 + i * 26, 34);
+      }
     }
+    void starCount;
 
     if (hud.mode !== 'local') {
       ctx.textAlign = 'right';

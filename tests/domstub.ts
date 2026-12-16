@@ -196,7 +196,15 @@ export class CanvasStub {
     this.record('createRadialGradient');
     return { addColorStop: () => undefined };
   }
-  drawImage(): void {}
+  drawImage(): void {
+    this.record('drawImage');
+  }
+  clip(): void {
+    this.record('clip');
+  }
+  rect(): void {
+    this.record('rect');
+  }
   totalCalls(): number {
     return Object.values(this.calls).reduce((a, b) => a + b, 0);
   }
@@ -205,6 +213,27 @@ export class CanvasStub {
 const registry = new Map<string, StubElement>();
 const frames: Array<(now: number) => void> = [];
 let frameTime = 0;
+
+export function installImageStub(mode: 'ok' | 'fail' = 'ok'): void {
+  class StubImage {
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    width = 32;
+    height = 40;
+    private source = '';
+    set src(value: string) {
+      this.source = value;
+      setTimeout(() => {
+        if (mode === 'ok') this.onload?.();
+        else this.onerror?.();
+      }, 0);
+    }
+    get src(): string {
+      return this.source;
+    }
+  }
+  defineGlobal('Image', StubImage);
+}
 
 function defineGlobal(name: string, value: unknown): void {
   Object.defineProperty(globalThis, name, { value, configurable: true, writable: true, enumerable: true });
